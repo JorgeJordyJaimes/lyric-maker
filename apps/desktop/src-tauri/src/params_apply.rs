@@ -364,9 +364,9 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
         ),
         (
             "meta_group_scale",
-            params.meta_group_scale.clamp(0.8, 1.3),
+            params.meta_group_scale.clamp(0.8, 2.0),
             0.8,
-            1.3,
+            2.0,
             "Tamaño del grupo",
         ),
         (

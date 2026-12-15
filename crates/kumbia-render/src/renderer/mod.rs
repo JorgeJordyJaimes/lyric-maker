@@ -1776,9 +1776,14 @@ impl Renderer {
         )
     }
 
+    /// Tamaño del grupo de metadatos, acotado a lo que la interfaz permite.
+    fn group_scale(&self) -> f32 {
+        self.editorial.meta_group_scale.clamp(0.8, 2.0)
+    }
+
     /// Aplica el tamaño de grupo a la región de la ficha o del título.
     fn scaled_meta_region(&self, region: Pixels) -> Pixels {
-        let scale = self.editorial.meta_group_scale.clamp(0.8, 1.3);
+        let scale = self.group_scale();
         if (scale - 1.0).abs() < f32::EPSILON {
             return region;
         }
@@ -1800,6 +1805,14 @@ impl Renderer {
             region.y
         }
         .clamp(0.0, (frame_h - h).max(0.0));
+        // Nunca pegado al borde: al crecer hasta el tamaño del cuadro se
+        // deja un margen mínimo a cada lado.
+        let margin_x = frame_w * 0.02;
+        let w = w.min((frame_w - margin_x * 2.0).max(1.0));
+        let x = x.clamp(margin_x, (frame_w - margin_x - w).max(margin_x));
+        let margin_y = frame_h * 0.01;
+        let h = h.min((frame_h - margin_y * 2.0).max(1.0));
+        let y = y.clamp(margin_y, (frame_h - margin_y - h).max(margin_y));
         Pixels { x, y, w, h }
     }
 
@@ -2233,7 +2246,9 @@ impl Renderer {
             return None;
         }
 
-        let base = (region.h / (rows.len() as f32 * 1.55 + 0.3)).clamp(8.0, 34.0);
+        // El tope crece con el grupo: si no, el tamaño pedido se recorta acá.
+        let base =
+            (region.h / (rows.len() as f32 * 1.55 + 0.3)).clamp(8.0, 34.0 * self.group_scale());
         let mut sizes: Vec<f32> = rows
             .iter()
             .map(|row| base * row.kind.scale(&self.editorial))
@@ -2356,7 +2371,8 @@ impl Renderer {
             return None;
         }
 
-        let base = (region.h / (rows.len() as f32 * 1.5 + 0.35)).clamp(10.0, 28.0);
+        let base =
+            (region.h / (rows.len() as f32 * 1.5 + 0.35)).clamp(10.0, 28.0 * self.group_scale());
         let mut sizes: Vec<f32> = rows
             .iter()
             .map(|(row, _, _)| base * row.kind.scale(&self.editorial))
@@ -3453,7 +3469,7 @@ impl Renderer {
         };
         let base = (self.spec.height as f32 * 0.033).clamp(20.0, 52.0)
             * self.editorial.title_scale.clamp(0.6, 1.6)
-            * self.editorial.meta_group_scale.clamp(0.8, 1.3);
+            * self.group_scale();
         let title_color = self.meta_color(MetaField::Title, &ink);
         let title = clean(&meta.title)
             .and_then(|text| self.editorial_text_art(text, base, 800, &title_color, region.w));
@@ -3811,8 +3827,7 @@ impl Renderer {
             text.to_uppercase()
         };
         let height = self.spec.height as f32;
-        let size =
-            (height * 0.030).clamp(16.0, 44.0) * self.editorial.meta_group_scale.clamp(0.8, 1.3);
+        let size = (height * 0.030).clamp(16.0, 44.0) * self.group_scale();
         let color = if self.glossy {
             self.editorial.glossy_accent()
         } else if self.backdrop == BackdropMode::Editorial {
@@ -3884,7 +3899,7 @@ impl Renderer {
         }
         let color = self.editorial.ink_on_background();
         let accent = self.editorial.accent_rgba();
-        let base_size = (region.h * 0.52).clamp(8.0, 24.0);
+        let base_size = (region.h * 0.52).clamp(8.0, 24.0 * self.group_scale());
         let mut arts: Vec<Raster> = items
             .iter()
             .filter_map(|(item, weight, index, field)| {
@@ -5515,7 +5530,7 @@ mod tests {
         )
         .expect("compositor")
         .with_editorial(EditorialStyle {
-            meta_group_scale: 1.3,
+            meta_group_scale: 2.0,
             ..EditorialStyle::default()
         })
         .with_media(&meta_completa(), None, None);
@@ -5671,6 +5686,62 @@ mod tests {
         let last = &header.items[1];
         assert!(header.bars[0].0 > first.1 + first.0.width() as f32);
         assert!(header.bars[0].0 < last.1);
+    }
+
+    #[test]
+    fn la_cabecera_glossy_al_doble_de_tamano_aprovecha_el_espacio_ausente() {
+        let build = |meta: &Meta| {
+            let template = crate::embedded_template("DISCOGRAFIA_V").expect("DISCOGRAFIA_V");
+            let skin = Skin::embedded_for("DISCOGRAFIA_V");
+            let doc = lrc::parse("[00:01.00] Uno\n[00:03.00] Dos\n");
+            Renderer::new(
+                skin.fonts(),
+                RenderSpec::vertical(),
+                &template,
+                &doc,
+                10_000,
+                &skin,
+            )
+            .expect("el compositor debe construirse")
+            .with_editorial(EditorialStyle {
+                meta_group_scale: 2.0,
+                ..EditorialStyle::default()
+            })
+            .with_media(meta, None, None)
+        };
+        let completa = Meta {
+            title: Some("Regalo divino".into()),
+            artist: Some("Grupo Celeste".into()),
+            album: Some("Dos Milenios de Tecnocumbia".into()),
+            label: Some("Infopesa".into()),
+            year: Some(2000),
+            ..Meta::default()
+        };
+        let mut sin_album = completa.clone();
+        sin_album.album = None;
+
+        let con_todo = build(&completa);
+        let sin = build(&sin_album);
+        let alto_con = con_todo.glossy_header.as_ref().expect("cabecera").items[0]
+            .0
+            .height();
+        let alto_sin = sin.glossy_header.as_ref().expect("cabecera").items[0]
+            .0
+            .height();
+        assert!(
+            alto_sin > alto_con,
+            "sin el álbum largo, el título debe quedar más grande ({alto_sin} vs {alto_con})"
+        );
+        for renderer in [&con_todo, &sin] {
+            let header = renderer.glossy_header.as_ref().expect("cabecera");
+            let (last, x, _, _) = header.items.last().expect("último dato");
+            assert!(
+                x + last.width() as f32 <= renderer.spec.width as f32,
+                "la cabecera no debe salirse del cuadro: fin {} ancho {}",
+                x + last.width() as f32,
+                renderer.spec.width
+            );
+        }
     }
 
     #[test]

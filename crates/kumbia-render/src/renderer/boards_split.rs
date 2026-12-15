@@ -155,11 +155,10 @@ impl Renderer {
         let spec = self.split_header_spec(meta);
         let mut items = Vec::new();
         let mut title = None;
-        let base = (self.spec.height as f32 * 0.016).clamp(12.0, 22.0)
-            * self.editorial.meta_group_scale.clamp(0.8, 1.3);
+        let base = (self.spec.height as f32 * 0.016).clamp(12.0, 22.0) * self.group_scale();
         let gap = base * 0.35;
 
-        if let Some(region) = self.ficha_region {
+        if let Some(region) = self.ficha_region.map(|r| self.scaled_meta_region(r)) {
             // El título va primero; los metadatos van debajo.
             let meta_reserved = base * 2.2;
             let title_region = Pixels {
@@ -264,7 +263,7 @@ impl Renderer {
         let base = (self.spec.height as f32 * 0.016).clamp(12.0, 22.0);
         let size = (base * 1.7).clamp(20.0, 48.0)
             * self.editorial.title_scale.clamp(0.6, 1.6)
-            * self.editorial.meta_group_scale.clamp(0.8, 1.3);
+            * self.group_scale();
         let mut first = text.to_string();
         let mut second = None;
         let count = text.chars().count();

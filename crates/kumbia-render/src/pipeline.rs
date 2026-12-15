@@ -232,7 +232,7 @@ pub fn manifest_look(template: &Template) -> ManifestLook {
             number("editorial_meta_label", 1.0).clamp(0.6, 1.6),
             number("editorial_meta_year", 1.0).clamp(0.6, 1.6),
         ],
-        meta_group_scale: number("meta_group_scale", 1.0).clamp(0.8, 1.3),
+        meta_group_scale: number("meta_group_scale", 1.0).clamp(0.8, 2.0),
     };
     let mut lyric_layout = if matches!(
         template.backdrop,

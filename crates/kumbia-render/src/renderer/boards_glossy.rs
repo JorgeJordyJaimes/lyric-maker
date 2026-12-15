@@ -176,8 +176,7 @@ impl Renderer {
         if self.ficha_level == FichaLevel::Hidden {
             return Vec::new();
         }
-        let base_size =
-            (region.h * 0.40).max(10.0) * self.editorial.meta_group_scale.clamp(0.8, 1.3);
+        let base_size = (region.h * 0.40).max(10.0) * self.group_scale();
         let mut fields: Vec<(String, f32, u16, MetaField)> = Vec::new();
 
         if let Some(title) = clean(&meta.title) {
@@ -208,7 +207,10 @@ impl Renderer {
     /// Cabecera del reproductor glossy: todos los datos en una sola fila,
     /// separados por barras verticales y al mismo tamaño por defecto.
     pub(super) fn build_glossy_header(&self, meta: &Meta) -> Option<GlossyHeader> {
-        let region = self.ficha_region?;
+        // Se compone sobre la región escalada: si no, al encajar los datos en
+        // el ancho original el tamaño pedido se deshace, y el espacio de un
+        // dato ausente no lo aprovecha ninguno de los presentes.
+        let region = self.scaled_meta_region(self.ficha_region?);
         let ink = self.editorial.glossy_ink();
         let base_size = (region.h * 0.40).max(10.0);
         let fields = self.glossy_header_fields(meta);
@@ -241,8 +243,10 @@ impl Renderer {
         };
         if scale < 1.0 {
             for art in &mut arts {
-                let w = (art.width() as f32 * scale).round().max(1.0) as u32;
-                let h = (art.height() as f32 * scale).round().max(1.0) as u32;
+                // Con suelo, nunca con redondeo: redondear cada arte hacia
+                // arriba puede pasar el ancho total de la región.
+                let w = (art.width() as f32 * scale).floor().max(1.0) as u32;
+                let h = (art.height() as f32 * scale).floor().max(1.0) as u32;
                 *art = art.resized(w, h);
             }
         }

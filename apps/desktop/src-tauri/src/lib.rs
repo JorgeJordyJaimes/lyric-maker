@@ -3615,7 +3615,7 @@ mod tests {
     #[test]
     fn el_tamano_del_grupo_llega_al_look_en_todas_las_plantillas() {
         let params = Params {
-            meta_group_scale: 1.25,
+            meta_group_scale: 2.0,
             ..Params::default()
         };
         for item in kumbia_render::template_catalog() {
@@ -3623,7 +3623,7 @@ mod tests {
                 .unwrap_or_else(|_| panic!("falta la plantilla {}", item.id));
             apply_ui_params(&mut template, &params);
             let look = kumbia_render::manifest_look(&template);
-            assert_eq!(look.editorial.meta_group_scale, 1.25, "{}", item.id);
+            assert_eq!(look.editorial.meta_group_scale, 2.0, "{}", item.id);
         }
     }
 
