@@ -11,6 +11,7 @@ dist/
 
 # Tauri
 apps/desktop/src-tauri/target/
+/instalador/
 apps/desktop/src-tauri/gen/
 # FFmpeg se descarga en la instalación o desde la app; no se versiona.
 apps/desktop/src-tauri/bin/ffmpeg.exe
