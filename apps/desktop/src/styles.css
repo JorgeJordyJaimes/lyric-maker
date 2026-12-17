@@ -624,22 +624,6 @@ input[type="range"]:disabled {
   outline-offset: 2px;
 }
 
-/* Punto de cambios: algún control de la fase difiere de su valor de fábrica. */
-.tab[data-dirty="true"]::after {
-  content: "";
-  position: absolute;
-  top: 6px;
-  right: 9px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.tab[aria-selected="true"][data-dirty="true"]::after {
-  background: var(--accent-ink);
-}
-
 /* El panel activo desplaza dentro del inspector; el resto queda oculto.
    El display viaja en :not(.hidden) para no depender del !important de .hidden. */
 .tabpanels {
