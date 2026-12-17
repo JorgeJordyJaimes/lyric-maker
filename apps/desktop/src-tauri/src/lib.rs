@@ -4570,4 +4570,20 @@ mod tests {
             Some("installer-hooks.nsh")
         );
     }
+
+    #[test]
+    fn la_csp_permite_el_ipc_binario() {
+        // Sin connect-src, la WebView empaquetada bloquea el fetch al protocolo
+        // ipc y cada fotograma cae al respaldo JSON (lento). En dev no hay CSP,
+        // por eso solo se notaba en la app instalada.
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf válido");
+        let csp = config["app"]["security"]["csp"]
+            .as_str()
+            .expect("csp debe ser texto");
+        assert!(
+            csp.contains("connect-src ipc: http://ipc.localhost"),
+            "la CSP debe permitir connect-src al protocolo ipc"
+        );
+    }
 }
