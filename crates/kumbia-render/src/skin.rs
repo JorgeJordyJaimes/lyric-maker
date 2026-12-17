@@ -4,8 +4,8 @@
 //! módulo lo carga; una plantilla nueva se agrega copiando su carpeta, sin tocar
 //! el renderizador. Las rutas del manifiesto son relativas a su propia carpeta.
 //!
-//! El set de T1 queda embebido como respaldo para las plantillas sin piel
-//! propia y para las pruebas.
+//! El set de Gradiente queda embebido como respaldo para las plantillas sin
+//! piel propia y para las pruebas.
 
 use std::path::Path;
 
@@ -14,17 +14,7 @@ use kumbia_paint::Fonts;
 
 use crate::RenderError;
 
-const DEFAULT_BOARD: &str = include_str!("../../../templates/T1/layers/board.svg");
-const T1_PIZARRA_BOARD: &str = include_str!("../../../templates/T1_PIZARRA/layers/board.svg");
-const T2_BOARD: &str = include_str!("../../../templates/T2/layers/board.svg");
-const T5_SPLIT_BOARD: &str = include_str!("../../../templates/T5_SPLIT/layers/board.svg");
-const T6_ASIMETRICA_BOARD: &str = include_str!("../../../templates/T6_ASIMETRICA/layers/board.svg");
-
-const T3_BOARD: &str = include_str!("../../../templates/T3/layers/board-vertical.svg");
-const T3_PIZARRA_BOARD: &str = include_str!("../../../templates/T3_PIZARRA/layers/board.svg");
-const T3_CARTEL_BOARD: &str = include_str!("../../../templates/T3_CARTEL/layers/board.svg");
-
-const LYRICS_BOARD: &str = include_str!("../../../templates/LYRICS_BASE/layers/board.svg");
+const DEFAULT_BOARD: &str = include_str!("../../../templates/LYRICS_BASE/layers/board.svg");
 const LYRICS_NOTE: &str = include_str!("../../../templates/LYRICS_BASE/layers/note.svg");
 const LYRICS_DISPLAY_FONT: &[u8] =
     include_bytes!("../../../templates/LYRICS_BASE/fonts/SpaceGrotesk-Bold.ttf");
@@ -37,18 +27,13 @@ const EDITORIAL_DISPLAY_FONT: &[u8] =
 const EDITORIAL_LYRIC_FONT: &[u8] =
     include_bytes!("../../../templates/EDITORIAL_BASE/fonts/Montserrat-Medium.ttf");
 
-/// Fondo de la rockola R-B sin foto: azul grisáceo liso, como el fondo de la
-/// referencia. La foto del cantante cubre este tablero en cuanto hay cue o
-/// foto de segmento; nunca se ve el collage chicha en esta plantilla.
-const RB_BOARD: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1920\" height=\"1080\"><rect width=\"1920\" height=\"1080\" fill=\"#33566B\"/></svg>";
-
-const DEFAULT_STICKER: &str = include_str!("../../../templates/T1/layers/sticker-letra.svg");
-const DEFAULT_NOTE: &str = include_str!("../../../templates/T1/layers/note.svg");
-const DEFAULT_WORDMARK: &[u8] = include_bytes!("../../../templates/T1/layers/wordmark.png");
-const DEFAULT_DISPLAY_FONT: &[u8] =
-    include_bytes!("../../../templates/T1/fonts/Bungee-Regular.ttf");
-const DEFAULT_LYRIC_FONT: &[u8] =
-    include_bytes!("../../../templates/T1/fonts/Sniglet-ExtraBold.ttf");
+const DEFAULT_STICKER: &str =
+    include_str!("../../../templates/LYRICS_BASE/layers/sticker-letra.svg");
+const DEFAULT_NOTE: &str = include_str!("../../../templates/LYRICS_BASE/layers/note.svg");
+const DEFAULT_WORDMARK: &[u8] =
+    include_bytes!("../../../templates/LYRICS_BASE/layers/wordmark.png");
+const DEFAULT_DISPLAY_FONT: &[u8] = LYRICS_DISPLAY_FONT;
+const DEFAULT_LYRIC_FONT: &[u8] = LYRICS_LYRIC_FONT;
 
 /// Capas y fuentes ya cargadas, listas para el compositor.
 #[derive(Debug, Clone)]
@@ -64,7 +49,7 @@ pub struct Skin {
 }
 
 impl Skin {
-    /// Set por defecto: el de T1, embebido en el binario.
+    /// Set por defecto: el de Gradiente, embebido en el binario.
     pub fn embedded() -> Self {
         Self {
             board_svg: DEFAULT_BOARD.to_string(),
@@ -81,16 +66,6 @@ impl Skin {
     /// Permite que la app de escritorio empaquete todas las plantillas dentro
     /// del binario sin perder la pizarra propia de cada diseño.
     pub fn embedded_for(template_id: &str) -> Self {
-        if template_id == "RB" {
-            // La referencia de la rockola es una interfaz limpia sobre la foto:
-            // sin collage, sin marco lima y sin wordmark de esquina.
-            let mut skin = Self::embedded();
-            skin.board_svg = RB_BOARD.to_string();
-            skin.wordmark_png = None;
-            skin.note_svg = None;
-            skin.sticker_svg = None;
-            return skin;
-        }
         if matches!(
             template_id,
             "EDITORIAL_H"
@@ -109,26 +84,11 @@ impl Skin {
             skin.lyric_font = EDITORIAL_LYRIC_FONT.to_vec();
             return skin;
         }
-        if matches!(template_id, "LYRICS_H_DER" | "LYRICS_H_IZQ" | "LYRICS_V") {
-            let mut skin = Self::embedded();
-            skin.board_svg = LYRICS_BOARD.to_string();
-            skin.note_svg = Some(LYRICS_NOTE.to_string());
-            skin.display_font = LYRICS_DISPLAY_FONT.to_vec();
-            skin.lyric_font = LYRICS_LYRIC_FONT.to_vec();
-            return skin;
-        }
         let mut skin = Self::embedded();
-        skin.board_svg = match template_id {
-            "T1_PIZARRA" => T1_PIZARRA_BOARD,
-            "T2" => T2_BOARD,
-            "T5_SPLIT" => T5_SPLIT_BOARD,
-            "T6_ASIMETRICA" => T6_ASIMETRICA_BOARD,
-            "T3" => T3_BOARD,
-            "T3_PIZARRA" => T3_PIZARRA_BOARD,
-            "T3_CARTEL" => T3_CARTEL_BOARD,
-            _ => DEFAULT_BOARD,
-        }
-        .to_string();
+        skin.board_svg = DEFAULT_BOARD.to_string();
+        skin.note_svg = Some(LYRICS_NOTE.to_string());
+        skin.display_font = LYRICS_DISPLAY_FONT.to_vec();
+        skin.lyric_font = LYRICS_LYRIC_FONT.to_vec();
         skin
     }
 
@@ -247,7 +207,7 @@ mod tests {
     #[test]
     fn el_set_embebido_esta_completo() {
         let skin = Skin::embedded();
-        assert!(skin.board_svg.contains("pizarra"));
+        assert!(!skin.board_svg.is_empty());
         assert!(skin.wordmark_png.as_ref().is_some_and(|p| !p.is_empty()));
         assert!(skin.sticker_svg.is_some());
         assert!(skin.note_svg.is_some());
@@ -256,10 +216,10 @@ mod tests {
     }
 
     #[test]
-    fn carga_la_piel_declarada_por_t1() {
-        let skin = load("T1");
-        assert!(skin.board_svg.contains("Collage de papeles"));
-        let png = skin.wordmark_png.expect("T1 declara wordmark");
+    fn carga_la_piel_declarada_por_gradiente() {
+        let skin = load("LYRICS_H_DER");
+        assert_eq!(skin.board_svg, DEFAULT_BOARD);
+        let png = skin.wordmark_png.expect("Gradiente declara wordmark");
         assert_eq!(&png[..4], b"\x89PNG");
         assert!(skin.display_font.len() > 1000);
         assert!(skin.lyric_font.len() > 1000);
@@ -279,26 +239,6 @@ mod tests {
             Some(DEFAULT_WORDMARK),
             "sin piel propia se usa el set embebido"
         );
-    }
-
-    #[test]
-    fn t3_carga_su_propia_piel_vertical() {
-        let path = manifest_path("T3");
-        let raw = std::fs::read_to_string(&path).expect("el manifiesto debe existir");
-        let template: Template = serde_json::from_str(&raw).expect("manifiesto válido");
-        let skin = Skin::load(&template, &path).expect("la piel vertical debe cargar");
-        assert!(
-            skin.board_svg.contains("height=\"1920\""),
-            "T3 debe usar su pizarra vertical, no la horizontal"
-        );
-    }
-
-    #[test]
-    fn embedded_for_t3_usa_piel_vertical() {
-        let skin = Skin::embedded_for("T3");
-        assert!(skin.board_svg.contains("height=\"1920\""));
-        let default = Skin::embedded_for("T1");
-        assert!(default.board_svg.contains("height=\"1080\""));
     }
 
     #[test]

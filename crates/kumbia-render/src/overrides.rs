@@ -125,22 +125,23 @@ mod tests {
     #[test]
     fn guardar_y_cargar_es_ida_y_vuelta() {
         let mut map = HashMap::new();
-        map.insert("T1".to_string(), WordmarkPos { x: 0.5, y: 0.25 });
+        map.insert("LYRICS_H_DER".to_string(), WordmarkPos { x: 0.5, y: 0.25 });
         assert!(save(&map).is_ok());
         assert_eq!(
-            load().get("T1").copied(),
+            load().get("LYRICS_H_DER").copied(),
             Some(WordmarkPos { x: 0.5, y: 0.25 })
         );
 
         // El ajuste manual puede salir de la zona segura: es una decisión
         // explícita del usuario y el validador debe respetarla.
-        let mut template = crate::embedded_template("T3").expect("T3 debe existir");
+        let mut template =
+            crate::embedded_template("LYRICS_H_DER").expect("Gradiente debe existir");
         template.regions.get_mut("wordmark").unwrap().y = 0.90;
         assert!(
             template.validate().is_err(),
             "sin ajuste manual debe fallar"
         );
-        map.insert("T3".to_string(), WordmarkPos { x: 0.5, y: 0.90 });
+        map.insert("LYRICS_H_DER".to_string(), WordmarkPos { x: 0.5, y: 0.90 });
         save(&map).expect("debe guardar");
         apply(&mut template);
         assert!(template.manual_wordmark);

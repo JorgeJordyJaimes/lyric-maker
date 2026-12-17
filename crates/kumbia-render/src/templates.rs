@@ -15,77 +15,7 @@ struct TemplateEntry {
     manifest: &'static str,
 }
 
-/// Plantillas que no se ofrecen en el selector de canciones: las viejas
-/// siguen embebidas para abrir proyectos anteriores, y `RB` solo tiene
-/// sentido desde un proyecto rockola (con su programación de segmentos/cues).
-const HIDDEN: &[&str] = &["T1", "T5_SPLIT", "T6_ASIMETRICA", "RB"];
-
 const CATALOG: &[TemplateEntry] = &[
-    // --- 16:9 (horizontal) ---------------------------------------------------
-    TemplateEntry {
-        id: "T1",
-        format: "landscape",
-        counterpart: "T3",
-        manifest: include_str!("../../../templates/T1/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T1_PIZARRA",
-        format: "landscape",
-        counterpart: "T3_PIZARRA",
-        manifest: include_str!("../../../templates/T1_PIZARRA/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T1_POLAROID",
-        format: "landscape",
-        counterpart: "T3",
-        manifest: include_str!("../../../templates/T1_POLAROID/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T2",
-        format: "landscape",
-        counterpart: "T3_CARTEL",
-        manifest: include_str!("../../../templates/T2/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T5_SPLIT",
-        format: "landscape",
-        counterpart: "T3",
-        manifest: include_str!("../../../templates/T5_SPLIT/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T6_ASIMETRICA",
-        format: "landscape",
-        counterpart: "T3",
-        manifest: include_str!("../../../templates/T6_ASIMETRICA/manifest.json"),
-    },
-    // --- Rockola (fase 2): solo se renderiza desde un proyecto rockola ----
-    TemplateEntry {
-        id: "RB",
-        format: "landscape",
-        counterpart: "RB",
-        manifest: include_str!("../../../templates/RB/manifest.json"),
-    },
-    // --- 9:16 (vertical) -----------------------------------------------------
-    // El formato vertical se redujo a tres diseños: base, pizarra limpia y
-    // cartel sin portada. Los demás se retiraron para no fragmentar el estilo.
-    TemplateEntry {
-        id: "T3",
-        format: "vertical",
-        counterpart: "T1",
-        manifest: include_str!("../../../templates/T3/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T3_PIZARRA",
-        format: "vertical",
-        counterpart: "T1_PIZARRA",
-        manifest: include_str!("../../../templates/T3_PIZARRA/manifest.json"),
-    },
-    TemplateEntry {
-        id: "T3_CARTEL",
-        format: "vertical",
-        counterpart: "T2",
-        manifest: include_str!("../../../templates/T3_CARTEL/manifest.json"),
-    },
     // --- Gradiente cinematográfico ------------------------------------------
     TemplateEntry {
         id: "LYRICS_H_DER",
@@ -180,9 +110,6 @@ pub struct TemplateOption {
     /// Fuentes empaquetadas permitidas por esta familia. Vacío = catálogo completo.
     pub fonts: Vec<String>,
     pub default_font: Option<String>,
-    pub default_lyric_style: Option<String>,
-    pub default_palette: Option<String>,
-    pub default_underline: Option<String>,
     pub default_ficha: Option<String>,
     pub default_highlight: Option<String>,
     pub default_backdrop_palette: Option<String>,
@@ -208,9 +135,8 @@ pub fn resolve_family(t: &Template) -> String {
         return t.family.clone();
     }
     match t.backdrop {
-        kumbia_core::BackdropMode::Gradient => "lyrics".into(),
         kumbia_core::BackdropMode::Editorial => "editorial".into(),
-        _ => "chicha".into(),
+        _ => "lyrics".into(),
     }
 }
 
@@ -240,7 +166,7 @@ pub fn template_catalog() -> Vec<TemplateOption> {
                 glossy: t.glossy,
                 panel_gradient: t.panel_gradient,
                 has_artwork_fit: t.param_default("artwork_fit").is_some(),
-                hidden: HIDDEN.contains(&entry.id),
+                hidden: false,
                 framing: t.framing,
                 fonts: match t.params.get("font").map(|spec| &spec.kind) {
                     Some(kumbia_core::template::ParamKind::Choice { options }) => options.clone(),
@@ -248,18 +174,6 @@ pub fn template_catalog() -> Vec<TemplateOption> {
                 },
                 default_font: t
                     .param_default("font")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                default_lyric_style: t
-                    .param_default("lyric_style")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                default_palette: t
-                    .param_default("palette")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string),
-                default_underline: t
-                    .param_default("underline")
                     .and_then(|v| v.as_str())
                     .map(str::to_string),
                 default_ficha: t
@@ -348,13 +262,8 @@ mod tests {
     #[test]
     fn todas_las_plantillas_del_catalogo_son_validas_y_tienen_piel() {
         let catalog = template_catalog();
-        assert_eq!(catalog.len(), 19);
-        let hidden: Vec<&str> = catalog
-            .iter()
-            .filter(|item| item.hidden)
-            .map(|item| item.id.as_str())
-            .collect();
-        assert_eq!(hidden, vec!["T1", "T5_SPLIT", "T6_ASIMETRICA", "RB"]);
+        assert_eq!(catalog.len(), 9);
+        assert!(catalog.iter().all(|item| !item.hidden));
 
         let mut ids = HashSet::new();
         for item in &catalog {
@@ -363,14 +272,11 @@ mod tests {
             template.validate().expect("el manifiesto debe ser válido");
 
             // Verifica que cada plantilla tenga su contraparte en el otro formato.
-            // Excepción: la rockola (RB) es solo 16:9, no tiene vertical.
-            if item.id != "RB" {
-                let pair = embedded_template(&item.counterpart).expect("debe existir contraparte");
-                assert_ne!(
-                    pair.format.width >= pair.format.height,
-                    template.format.width >= template.format.height
-                );
-            }
+            let pair = embedded_template(&item.counterpart).expect("debe existir contraparte");
+            assert_ne!(
+                pair.format.width >= pair.format.height,
+                template.format.width >= template.format.height
+            );
 
             // Verifica que la piel carga y tiene board válido.
             let skin = Skin::embedded_for(&template.id);
@@ -388,7 +294,6 @@ mod tests {
             lyrics.fonts,
             vec!["sora", "manrope", "space_grotesk", "dmsans"]
         );
-        assert_eq!(lyrics.default_palette.as_deref(), Some("cine"));
 
         let editorial = catalog
             .iter()
@@ -528,19 +433,9 @@ mod tests {
         );
 
         // Capacidades de medios: el panel oculta lo que la plantilla no usa.
-        let t1 = catalog
-            .iter()
-            .find(|t| t.id == "T1")
-            .expect("T1 debe existir");
-        assert!(t1.has_artwork);
-        assert!(t1.has_wordmark);
-        assert!(t1.has_logo);
-        let cartel = catalog
-            .iter()
-            .find(|t| t.id == "T3_CARTEL")
-            .expect("T3_CARTEL debe existir");
-        assert!(!cartel.has_artwork);
-        assert!(cartel.has_wordmark);
+        assert!(lyrics.has_artwork);
+        assert!(lyrics.has_wordmark);
+        assert!(lyrics.has_logo);
         assert!(!editorial.has_wordmark);
         assert!(editorial.has_cover);
         assert!(!editorial.has_logo);
@@ -590,31 +485,6 @@ mod tests {
                 t.id,
                 t.family
             );
-        }
-    }
-
-    #[test]
-    fn los_defaults_pertenecen_al_menu_de_su_familia() {
-        for entry in CATALOG.iter() {
-            let t: Template = serde_json::from_str(entry.manifest).expect("el manifiesto parsea");
-            let family = crate::families::family_by_id(&resolve_family(&t))
-                .expect("la familia de la plantilla existe");
-            for (param, menu) in [
-                ("lyric_style", &family.lyric_styles),
-                ("palette", &family.palettes),
-                ("underline", &family.underlines),
-            ] {
-                let Some(default) = t.param_default(param).and_then(|v| v.as_str()) else {
-                    continue;
-                };
-                assert!(
-                    menu.is_empty() || menu.iter().any(|option| option == default),
-                    "{}: el default {} de {} no está en el menú de su familia",
-                    t.id,
-                    default,
-                    param
-                );
-            }
         }
     }
 

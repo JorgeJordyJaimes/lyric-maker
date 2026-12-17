@@ -87,11 +87,11 @@ const PREVIEW_FACES: Record<string, string> = {
     import.meta.url,
   ).href,
   bungee: new URL(
-    "../../../templates/T1/fonts/Bungee-Regular.ttf",
+    "../../../templates/LYRICS_BASE/fonts/Bungee-Regular.ttf",
     import.meta.url,
   ).href,
   sniglet: new URL(
-    "../../../templates/T1/fonts/Sniglet-ExtraBold.ttf",
+    "../../../templates/LYRICS_BASE/fonts/Sniglet-ExtraBold.ttf",
     import.meta.url,
   ).href,
 };

@@ -4,8 +4,5 @@
   "label": "Editorial",
   "desc": "superficies planas, imagen limpia y metadatos en fila",
   "font_note": "La fuente elegida viste la letra, el artista y los metadatos; el peso de cada rol es fijo.",
-  "fonts": ["montserrat", "archivo_black", "sora", "league_spartan"],
-  "lyric_styles": [],
-  "palettes": [],
-  "underlines": []
+  "fonts": ["montserrat", "archivo_black", "sora", "league_spartan"]
 }

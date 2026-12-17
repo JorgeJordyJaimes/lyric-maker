@@ -48,37 +48,23 @@ pub(crate) fn normalize_params(params: &mut Params) {
     params.artwork_h_focus_x = params.artwork_h_focus_x.map(|v| v.clamp(0.0, 1.0));
     params.artwork_h_focus_y = params.artwork_h_focus_y.map(|v| v.clamp(0.0, 1.0));
     params.artwork_h_zoom = params.artwork_h_zoom.map(|v| v.clamp(1.0, 3.0));
+    // Los proyectos anteriores a la retirada de Chicha pueden apuntar a una
+    // plantilla que ya no existe: pasan a la Gradiente de su formato.
+    if let Some(id) = params.template.clone() {
+        if kumbia_render::embedded_template(&id).is_err() {
+            params.template = Some(
+                if params.format == "vertical" {
+                    "LYRICS_V"
+                } else {
+                    "LYRICS_H_DER"
+                }
+                .to_string(),
+            );
+        }
+    }
 }
 
 pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
-    // Menús de la familia declarada (fuente única en `templates/familias/`):
-    // antes esta función hardcodeaba supersets que podían divergir en
-    // silencio del menú real (una paleta nueva caía al fallback del motor).
-    // Los supersets quedan solo como respaldo si la familia no existe.
-    let family = kumbia_render::templates::resolve_family(template);
-    let spec = kumbia_render::family_by_id(&family);
-    let owned = |values: &[&str]| {
-        values
-            .iter()
-            .map(|value| (*value).to_string())
-            .collect::<Vec<_>>()
-    };
-    let style_options = spec
-        .as_ref()
-        .map(|s| s.lyric_styles.clone())
-        .unwrap_or_else(|| owned(&["gradient", "solid", "neon", "shadow"]));
-    let palette_options = spec
-        .as_ref()
-        .map(|s| s.palettes.clone())
-        .unwrap_or_else(|| {
-            owned(&[
-                "chicha", "fuego", "lima", "oceano", "violeta", "dorado", "cine",
-            ])
-        });
-    let underline_options = spec
-        .as_ref()
-        .map(|s| s.underlines.clone())
-        .unwrap_or_else(|| owned(&["brush", "thin", "none"]));
     let mut editorial_options: Vec<String> = kumbia_render::editorial_palettes()
         .iter()
         .map(|preset| preset.id.to_string())
@@ -154,48 +140,26 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
         );
     }
 
-    // Opciones gobernadas por la familia (arriba) y por el registro editorial.
-    for (key, value, label, mut options) in [
-        (
-            "lyric_style",
-            params.lyric_style.as_str(),
-            "Estilo de letra",
-            style_options,
-        ),
-        (
-            "palette",
-            params.palette.as_str(),
-            "Paleta",
-            palette_options,
-        ),
-        (
-            "underline",
-            params.underline.as_str(),
-            "Subrayado",
-            underline_options,
-        ),
-        (
-            "editorial_palette",
-            params.editorial_palette.as_str(),
-            "Variación editorial",
-            editorial_options,
-        ),
-    ] {
-        // Un proyecto viejo pudo elegir un valor de otra familia (el catálogo
-        // cambió por debajo). La plantilla efímera lo acepta para no fallar al
-        // abrir; el motor ya cae a su valor de respaldo si no lo conoce.
-        if !options.iter().any(|option| option == value) {
-            options.push(value.to_string());
-        }
-        template.params.insert(
-            key.to_string(),
-            kumbia_core::ParamSpec {
-                kind: kumbia_core::template::ParamKind::Choice { options },
-                default: serde_json::json!(value),
-                label: label.to_string(),
-            },
-        );
+    // Variación editorial: gobernada por el registro de presets. Un proyecto
+    // viejo pudo elegir un valor desconocido; la plantilla efímera lo acepta
+    // para no fallar al abrir y el motor cae a su valor de respaldo.
+    let editorial_value = params.editorial_palette.as_str();
+    if !editorial_options
+        .iter()
+        .any(|option| option == editorial_value)
+    {
+        editorial_options.push(editorial_value.to_string());
     }
+    template.params.insert(
+        "editorial_palette".into(),
+        kumbia_core::ParamSpec {
+            kind: kumbia_core::template::ParamKind::Choice {
+                options: editorial_options,
+            },
+            default: serde_json::json!(editorial_value),
+            label: "Variación editorial".into(),
+        },
+    );
 
     template.params.insert(
         "meta_overrides".into(),
@@ -680,15 +644,6 @@ pub(crate) fn default_params_for(template: &Template, format: &str) -> Params {
     if let Some(value) = text("font") {
         params.font = value;
     }
-    if let Some(value) = text("lyric_style") {
-        params.lyric_style = value;
-    }
-    if let Some(value) = text("palette") {
-        params.palette = value;
-    }
-    if let Some(value) = text("underline") {
-        params.underline = value;
-    }
     if let Some(value) = text("highlight") {
         params.highlight = value;
     }
@@ -860,9 +815,9 @@ fn counterpart_template_id(params: &Params) -> String {
         .map(|template| template.counterpart.clone())
         .unwrap_or_else(|| {
             if params.format == "vertical" {
-                "T1_POLAROID".to_string()
+                "LYRICS_V".to_string()
             } else {
-                "T3".to_string()
+                "LYRICS_H_DER".to_string()
             }
         })
 }

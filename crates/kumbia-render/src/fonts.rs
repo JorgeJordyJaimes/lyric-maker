@@ -20,8 +20,8 @@ const PAYTONE_ONE: &[u8] = include_bytes!("../../../assets/fonts/PaytoneOne-Regu
 const RIGHTEOUS: &[u8] = include_bytes!("../../../assets/fonts/Righteous-Regular.ttf");
 const ARCHIVO_BLACK: &[u8] = include_bytes!("../../../assets/fonts/ArchivoBlack-Regular.ttf");
 const ANTON: &[u8] = include_bytes!("../../../assets/fonts/Anton-Regular.ttf");
-const BUNGEE: &[u8] = include_bytes!("../../../templates/T1/fonts/Bungee-Regular.ttf");
-const SNIGLET: &[u8] = include_bytes!("../../../templates/T1/fonts/Sniglet-ExtraBold.ttf");
+const BUNGEE: &[u8] = include_bytes!("../../../templates/LYRICS_BASE/fonts/Bungee-Regular.ttf");
+const SNIGLET: &[u8] = include_bytes!("../../../templates/LYRICS_BASE/fonts/Sniglet-ExtraBold.ttf");
 
 const MONTSERRAT_REGULAR: &[u8] =
     include_bytes!("../../../templates/EDITORIAL_BASE/fonts/Montserrat-Regular.ttf");

@@ -138,7 +138,7 @@ mod tests {
             lyrics: LyricDoc::default(),
             meta: Meta::default(),
             template: TemplateRef {
-                id: "T1".into(),
+                id: "LYRICS_H_DER".into(),
                 params: Default::default(),
             },
             render: RenderSpec::default(),
@@ -151,7 +151,7 @@ mod tests {
     fn plan_de_un_tema_de_cuatro_minutos() {
         let plan = RenderPlan::from_project(&project()).unwrap();
         assert_eq!(plan.frame_count, 7_350);
-        assert_eq!(plan.template_id, "T1");
+        assert_eq!(plan.template_id, "LYRICS_H_DER");
     }
 
     #[test]

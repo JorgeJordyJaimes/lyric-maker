@@ -138,9 +138,9 @@
   "fonts": ["display", "lyric"],
   "skin": {
     "board": "../LYRICS_BASE/layers/board.svg",
-    "wordmark": "../T1/layers/wordmark.png",
+    "wordmark": "../LYRICS_BASE/layers/wordmark.png",
     "note": "../LYRICS_BASE/layers/note.svg",
-    "sticker": "../T1/layers/sticker-letra.svg",
+    "sticker": "../LYRICS_BASE/layers/sticker-letra.svg",
     "fonts": {
       "display": "../LYRICS_BASE/fonts/SpaceGrotesk-Bold.ttf",
       "lyric": "../LYRICS_BASE/fonts/Sora-SemiBold.ttf"

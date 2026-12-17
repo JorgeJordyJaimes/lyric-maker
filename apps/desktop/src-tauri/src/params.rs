@@ -14,12 +14,6 @@ pub(crate) struct TypeProfile {
     pub(crate) align: String,
     pub(crate) lines: u32,
     #[serde(default)]
-    pub(crate) lyric_style: Option<String>,
-    #[serde(default)]
-    pub(crate) palette: Option<String>,
-    #[serde(default)]
-    pub(crate) underline: Option<String>,
-    #[serde(default)]
     pub(crate) backdrop_palette: Option<String>,
     #[serde(default)]
     pub(crate) backdrop_color: Option<String>,
@@ -43,21 +37,12 @@ pub(crate) struct Params {
     /// `landscape` (16:9) o `vertical` (9:16).
     #[serde(default = "default_format")]
     pub(crate) format: String,
-    /// Identificador de la plantilla (`T1`, `T2`, `T5_SPLIT`, `T3`, ...).
+    /// Identificador de la plantilla (`LYRICS_H_DER`, `EDITORIAL_V`, ...).
     #[serde(default)]
     pub(crate) template: Option<String>,
-    /// Identificador de la fuente para la letra (`lilita_one`, `sora`, `montserrat`, `system:Arial`, ...).
+    /// Identificador de la fuente para la letra (`sora`, `montserrat`, ...).
     #[serde(default = "default_font")]
     pub(crate) font: String,
-    /// `gradient`, `solid`, `neon` o `shadow`.
-    #[serde(default = "default_style")]
-    pub(crate) lyric_style: String,
-    /// Paleta del degradado: `chicha`, `fuego`, `lima`, `oceano`, `violeta`, `dorado`, `cine`.
-    #[serde(default = "default_palette")]
-    pub(crate) palette: String,
-    /// Subrayado de la línea activa: `brush`, `thin` o `none`.
-    #[serde(default = "default_underline")]
-    pub(crate) underline: String,
     /// Resaltado de la línea activa: `wipe` (barrido) o `full` (completo).
     #[serde(default = "default_highlight")]
     pub(crate) highlight: String,
@@ -228,7 +213,7 @@ pub(crate) struct Params {
     /// `normal`, `semibold` o `bold`.
     #[serde(default = "default_lyric_weight")]
     pub(crate) lyric_weight: String,
-    /// Color manual de la letra (`auto` usa la paleta del estilo).
+    /// Color manual de la letra (`auto` usa el color de fábrica).
     #[serde(default = "default_auto")]
     pub(crate) lyric_color: String,
     /// `left`, `center` o `right`.
@@ -295,18 +280,6 @@ pub(crate) fn normalize_fps(fps: u32) -> u32 {
 
 pub(crate) fn default_format() -> String {
     "landscape".into()
-}
-
-pub(crate) fn default_style() -> String {
-    "gradient".into()
-}
-
-pub(crate) fn default_palette() -> String {
-    "chicha".into()
-}
-
-pub(crate) fn default_underline() -> String {
-    "brush".into()
 }
 
 pub(crate) fn default_highlight() -> String {
@@ -382,7 +355,7 @@ pub(crate) fn default_editorial_palette() -> String {
 }
 
 pub(crate) fn default_font() -> String {
-    "lilita_one".into()
+    "sora".into()
 }
 
 pub(crate) fn default_end_duration() -> f32 {
@@ -426,9 +399,6 @@ impl Default for Params {
         Self {
             ficha: "full".into(),
             format: default_format(),
-            lyric_style: default_style(),
-            palette: default_palette(),
-            underline: default_underline(),
             highlight: default_highlight(),
             artwork_path: None,
             artwork_none: false,
@@ -507,7 +477,7 @@ impl Default for Params {
             family_profiles: FamilyTypeProfiles::default(),
             clip_from: None,
             clip_to: None,
-            template: Some("T1_POLAROID".into()),
+            template: Some("LYRICS_H_DER".into()),
             font: default_font(),
         }
     }

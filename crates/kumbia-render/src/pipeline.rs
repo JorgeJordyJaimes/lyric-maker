@@ -1162,9 +1162,9 @@ mod tests {
         // La ventana inyecta `font`; la CLI no. Si el fallback del manifiesto
         // no coincide con `Params::default().font`, el mismo proyecto produce
         // dos videos según la puerta.
-        let template = crate::embedded_template("T3").unwrap();
+        let template = crate::embedded_template("LYRICS_H_DER").unwrap();
         let look = manifest_look(&template);
-        let app_default = crate::resolve_lyric_font(Some("lilita_one"));
+        let app_default = crate::resolve_lyric_font(Some("sora"));
         assert_eq!(look.lyric_font.family, app_default.family);
         assert_eq!(look.lyric_font.weight, app_default.weight);
         assert_eq!(look.lyric_font.extra_bytes, app_default.extra_bytes);
@@ -1183,7 +1183,7 @@ mod tests {
 
     #[test]
     fn las_plantillas_sin_roles_heredan_la_fuente_de_la_letra() {
-        let template = crate::embedded_template("T1").unwrap();
+        let template = crate::embedded_template("EDITORIAL_H").unwrap();
         let look = manifest_look(&template);
         assert_eq!(look.title_font.family, look.lyric_font.family);
         assert_eq!(look.meta_font.family, look.lyric_font.family);

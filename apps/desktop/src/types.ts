@@ -15,10 +15,7 @@ export type TypeProfile = {
   color: string;
   align: string;
   lines: number;
-  /** Aspecto por familia (contrato de familias); ausente en sidecas previos. */
-  lyric_style?: string;
-  palette?: string;
-  underline?: string;
+  /** Fondo por familia (contrato de familias); ausente en sidecas previos. */
   backdrop_palette?: string;
   backdrop_color?: string;
   backdrop_glow?: string;
@@ -37,9 +34,6 @@ export type Params = {
   format: string;
   template: string | null;
   font: string;
-  lyric_style: string;
-  palette: string;
-  underline: string;
   highlight: string;
   artwork_path: string | null;
   artwork_none: boolean;
@@ -147,9 +141,6 @@ export type TemplateOption = {
   framing: boolean;
   fonts: string[];
   default_font: string | null;
-  default_lyric_style: string | null;
-  default_palette: string | null;
-  default_underline: string | null;
   default_ficha: string | null;
   default_highlight: string | null;
   default_backdrop_palette: string | null;

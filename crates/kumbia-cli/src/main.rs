@@ -21,7 +21,7 @@ COMANDOS:
     preview <audio> [opciones] Compone un fotograma y lo guarda en PNG
         --t <seg>            Segundo del tema a componer (por defecto 0)
         --width <px>         Ancho de salida (por defecto 800; alto según plantilla)
-        --template <ruta>    Manifiesto de plantilla (por defecto templates/T1_POLAROID/manifest.json)
+        --template <ruta>    Manifiesto de plantilla (por defecto templates/LYRICS_H_DER/manifest.json)
         --font <id>          Tipografía para la letra (por defecto: la de la plantilla)
         --out <ruta>         Archivo de salida (por defecto out/preview.png)
     check <archivo.lrc>      Valida un LRC suelto e informa si la ida y vuelta es exacta
@@ -34,7 +34,7 @@ COMANDOS:
         --height <px>        Alto de salida (por defecto: el formato de la plantilla)
         --fps <n>            Fotogramas por segundo (por defecto 30)
         --out <ruta>         Archivo de salida (por defecto out/render.mp4)
-        --template <ruta>    Manifiesto de plantilla (por defecto templates/T1_POLAROID/manifest.json)
+        --template <ruta>    Manifiesto de plantilla (por defecto templates/LYRICS_H_DER/manifest.json)
     render-rockola <proyecto.kumbia-rockola.json> [opciones]
                              Renderiza una rockola (plantilla RB, sin letra)
         --from <seg>         Segundo del maestro donde empieza (por defecto 0)
@@ -332,7 +332,7 @@ fn cmd_preview(args: &[String]) -> ExitCode {
     };
     let mut t_ms = 0i64;
     let mut width = 800u32;
-    let mut template_path = std::path::PathBuf::from("templates/T1_POLAROID/manifest.json");
+    let mut template_path = std::path::PathBuf::from("templates/LYRICS_H_DER/manifest.json");
     let mut font_id: Option<String> = None;
     let mut out = std::path::PathBuf::from("out/preview.png");
     let mut i = 1;
@@ -764,7 +764,7 @@ fn cmd_render(args: &[String]) -> ExitCode {
     let mut height: Option<u32> = None;
     let mut fps = 30u32;
     let mut out = std::path::PathBuf::from("out/render.mp4");
-    let mut template_path = std::path::PathBuf::from("templates/T1_POLAROID/manifest.json");
+    let mut template_path = std::path::PathBuf::from("templates/LYRICS_H_DER/manifest.json");
 
     let mut i = 1;
     while i < args.len() {

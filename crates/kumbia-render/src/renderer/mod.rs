@@ -4652,8 +4652,8 @@ mod tests {
     }
 
     fn template() -> Template {
-        let raw = include_str!("../../../../templates/T1/manifest.json");
-        serde_json::from_str(raw).expect("el manifiesto T1 debe ser válido")
+        let raw = include_str!("../../../../templates/LYRICS_H_DER/manifest.json");
+        serde_json::from_str(raw).expect("el manifiesto Gradiente debe ser válido")
     }
 
     fn disco_h(meta: &Meta) -> Renderer {
@@ -5380,7 +5380,6 @@ mod tests {
     #[test]
     fn el_estilo_instrumental_se_resuelve_por_familia() {
         let cases = [
-            ("T1", InstrumentalStyle::Chicha),
             ("LYRICS_H_DER", InstrumentalStyle::Cinematic),
             ("EDITORIAL_H", InstrumentalStyle::Editorial),
             ("DISCOGRAFIA_H", InstrumentalStyle::Glossy),
@@ -5466,8 +5465,8 @@ mod tests {
 
     #[test]
     fn el_interludio_no_dibuja_la_siguiente_linea() {
-        let template = crate::embedded_template("T1").unwrap();
-        let skin = Skin::embedded_for("T1");
+        let template = crate::embedded_template("LYRICS_H_DER").unwrap();
+        let skin = Skin::embedded_for("LYRICS_H_DER");
         let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] ♪\n[00:26.00] Dos\n");
         let mut r = Renderer::new(
             skin.fonts(),
@@ -5496,8 +5495,8 @@ mod tests {
     #[test]
     fn el_barrido_del_ecualizador_no_depende_del_resaltado() {
         let render = |wipe: bool| {
-            let template = crate::embedded_template("T1").expect("T1");
-            let skin = Skin::embedded_for("T1");
+            let template = crate::embedded_template("LYRICS_H_DER").expect("Gradiente");
+            let skin = Skin::embedded_for("LYRICS_H_DER");
             let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] ♪\n[00:26.00] Dos\n");
             let mut r = Renderer::new(
                 skin.fonts(),
@@ -5517,8 +5516,8 @@ mod tests {
 
     #[test]
     fn el_tamano_del_grupo_agranda_la_ficha() {
-        let template = crate::embedded_template("T1").expect("T1");
-        let skin = Skin::embedded_for("T1");
+        let template = crate::embedded_template("LYRICS_H_DER").expect("Gradiente");
+        let skin = Skin::embedded_for("LYRICS_H_DER");
         let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] ♪\n[00:26.00] Dos\n");
         let r = Renderer::new(
             skin.fonts(),
@@ -5573,8 +5572,8 @@ mod tests {
 
     #[test]
     fn el_ecualizador_no_dibuja_contexto_en_tres_lineas() {
-        let template = crate::embedded_template("T1").unwrap();
-        let skin = Skin::embedded_for("T1");
+        let template = crate::embedded_template("LYRICS_H_DER").unwrap();
+        let skin = Skin::embedded_for("LYRICS_H_DER");
         let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] ♪\n[00:26.00] Dos\n");
         let mut r = Renderer::new(
             skin.fonts(),
@@ -5779,10 +5778,17 @@ mod tests {
     }
 
     fn build(doc: &LyricDoc, duration_ms: i64) -> Renderer {
-        let skin = Skin::embedded();
+        let skin = Skin::embedded_for("LYRICS_H_DER");
         let template = template();
+        let look = crate::manifest_look(&template);
+        let fonts = skin.fonts_for_roles(&[
+            &look.lyric_font,
+            &look.title_font,
+            &look.meta_font,
+            &look.ui_font,
+        ]);
         Renderer::new(
-            skin.fonts(),
+            fonts,
             RenderSpec::default(),
             &template,
             doc,
@@ -5790,6 +5796,13 @@ mod tests {
             &skin,
         )
         .expect("el compositor debe construirse")
+        .with_lyric_font(look.lyric_font.clone())
+        .with_cinematic_fonts(
+            look.title_font.clone(),
+            look.meta_font.clone(),
+            look.ui_font.clone(),
+        )
+        .with_look(look.look)
     }
 
     #[test]
@@ -6082,90 +6095,6 @@ mod tests {
     }
 
     #[test]
-    fn rb_cambia_de_foto_y_funde_en_el_borde() {
-        fn png_solid(r: u8, g: u8, b: u8) -> Vec<u8> {
-            let mut raster = Raster::new(64, 64);
-            raster.fill([r, g, b, 255]);
-            raster.pixmap.encode_png().expect("png de prueba")
-        }
-        fn pixel(data: &[u8], x: u32, y: u32) -> [u8; 4] {
-            let at = ((y * 320 + x) * 4) as usize;
-            [data[at], data[at + 1], data[at + 2], data[at + 3]]
-        }
-        let template = crate::embedded_template("RB").expect("plantilla RB");
-        let skin = Skin::embedded_for("RB");
-        let spec = RenderSpec {
-            width: 320,
-            height: 180,
-            fps: 30,
-            crf: 16,
-        };
-        let doc = LyricDoc::default();
-        let meta = Meta {
-            title: Some("Tema uno".into()),
-            artist: Some("Cantante".into()),
-            ..Meta::default()
-        };
-        let look = crate::manifest_look(&template);
-        let mut r = crate::renderer_from_look(
-            &skin,
-            &spec,
-            &template,
-            &doc,
-            20_000,
-            &meta,
-            None,
-            &look,
-            None,
-            None,
-            None,
-            &[],
-            20_000,
-        )
-        .expect("renderer RB");
-        let view = |start_ms, end_ms, title: &str, album: &str, year| RockolaSegmentView {
-            start_ms,
-            end_ms,
-            title: Some(title.into()),
-            artist: Some("Cantante".into()),
-            album: Some(album.into()),
-            year: Some(year),
-        };
-        r = r.with_rockola(
-            vec![
-                view(0, 10_000, "Tema uno", "Álbum A", 1975),
-                view(10_000, 20_000, "Tema dos", "Álbum B", 1982),
-            ],
-            vec![],
-            vec![Some(png_solid(200, 30, 30)), Some(png_solid(30, 30, 200))],
-            vec![None, None],
-            vec![],
-            600,
-        );
-
-        // El píxel cae bajo la veladura izquierda de la etapa: manda el canal
-        // dominante, no el valor absoluto.
-        let before = r.compose(500).data().to_vec();
-        let px = pixel(&before, 40, 30);
-        assert!(
-            px[0] > 90 && px[0] > px[2] * 2,
-            "antes del borde manda la foto A: {px:?}"
-        );
-        let mid = r.compose(10_000).data().to_vec();
-        let px = pixel(&mid, 40, 30);
-        assert!(
-            px[0] > 50 && px[2] > 50 && px[0].abs_diff(px[2]) < 25,
-            "en el borde se funden ambas: {px:?}"
-        );
-        let after = r.compose(19_500).data().to_vec();
-        let px = pixel(&after, 40, 30);
-        assert!(
-            px[2] > 90 && px[2] > px[0] * 2,
-            "después del borde manda la foto B: {px:?}"
-        );
-    }
-
-    #[test]
     fn el_texto_de_la_barra_cinematografica_se_rasteriza() {
         let doc = doc();
         let mut r = build(&doc, 10_000);
@@ -6193,34 +6122,6 @@ mod tests {
 
         let previous = renderer.previous_of(&active).expect("debe haber anterior");
         assert_eq!(previous.text, "Uno");
-    }
-
-    fn has_exact_pixel(raster: &Raster, rgba: [u8; 4]) -> bool {
-        raster.data().chunks_exact(4).any(|pixel| pixel == rgba)
-    }
-
-    #[test]
-    fn la_piel_chicha_esta_cargada() {
-        let doc = doc();
-        let renderer = build(&doc, 10_000);
-
-        assert!(renderer.sticker.is_some(), "falta la etiqueta LETRA");
-        assert!(renderer.wordmark.is_some(), "falta el wordmark de esquina");
-        assert!(
-            renderer.outro_wordmark.is_some(),
-            "falta el wordmark del cierre"
-        );
-
-        for color in [
-            [0xE8, 0x32, 0x6E, 0xFF], // magenta
-            [0x00, 0xB3, 0xA4, 0xFF], // teal
-            [0xC6, 0xF2, 0x4B, 0xFF], // lima
-        ] {
-            assert!(
-                has_exact_pixel(&renderer.board, color),
-                "el fondo no usa el color {color:?}"
-            );
-        }
     }
 
     #[test]
@@ -6257,7 +6158,7 @@ mod tests {
 
     #[test]
     fn el_cierre_se_compone_en_todas_las_familias() {
-        for id in ["T1", "LYRICS_H_DER", "EDITORIAL_V"] {
+        for id in ["LYRICS_H_DER", "EDITORIAL_V", "DISCOGRAFIA_H"] {
             let template = crate::embedded_template(id).expect("plantilla embebida");
             let skin = Skin::embedded_for(id);
             let spec = if template.format.width >= template.format.height {
@@ -6353,7 +6254,7 @@ mod tests {
     }
 
     fn renderer_con_ajustes(overrides: MetaOverrides) -> Renderer {
-        let skin = Skin::embedded_for("T1");
+        let skin = Skin::embedded_for("LYRICS_H_DER");
         let doc = lrc::parse("[00:01.00] Uno\n");
         Renderer::new(
             skin.fonts(),
@@ -6500,11 +6401,11 @@ mod tests {
     }
 
     #[test]
-    fn t3_vertical_no_desborda_tamano_de_letra() {
-        let raw = include_str!("../../../../templates/T3/manifest.json");
+    fn vertical_no_desborda_tamano_de_letra() {
+        let raw = include_str!("../../../../templates/LYRICS_V/manifest.json");
         let template: Template =
-            serde_json::from_str(raw).expect("el manifiesto T3 debe ser válido");
-        let skin = Skin::embedded_for("T3");
+            serde_json::from_str(raw).expect("el manifiesto Gradiente vertical debe ser válido");
+        let skin = Skin::embedded_for("LYRICS_V");
         let doc = doc();
         let mut r = Renderer::new(
             skin.fonts(),

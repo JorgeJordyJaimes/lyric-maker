@@ -520,8 +520,8 @@ fn lyrics_view(session: &Session) -> LyricsState {
 pub(crate) fn resolve_template_id(params: &Params) -> &str {
     match params.template.as_deref().map(str::trim) {
         Some(id) if !id.is_empty() => id,
-        _ if params.format == "vertical" => "T3",
-        _ => "T1_POLAROID",
+        _ if params.format == "vertical" => "LYRICS_V",
+        _ => "LYRICS_H_DER",
     }
 }
 
@@ -600,9 +600,9 @@ fn parse_template(params: &Params) -> Result<Template, String> {
     let mut template = kumbia_render::embedded_template(id)
         .or_else(|_| {
             let fallback = if params.format == "vertical" {
-                "T3"
+                "LYRICS_V"
             } else {
-                "T1_POLAROID"
+                "LYRICS_H_DER"
             };
             kumbia_render::embedded_template(fallback)
         })
@@ -2885,17 +2885,15 @@ mod tests {
     }
 
     #[test]
-    fn list_families_devuelve_las_cuatro_con_identidad() {
+    fn list_families_devuelve_las_tres_con_identidad() {
         let families = list_families();
-        assert_eq!(families.len(), 4);
-        assert_eq!(families[0].id, "chicha");
-        assert_eq!(families[0].label, "Chicha");
-        assert_eq!(families[1].id, "lyrics");
-        assert_eq!(families[1].label, "Gradiente");
-        assert_eq!(families[2].id, "editorial");
-        assert_eq!(families[2].label, "Editorial");
-        assert_eq!(families[3].id, "discografia");
-        assert_eq!(families[3].label, "Discografía");
+        assert_eq!(families.len(), 3);
+        assert_eq!(families[0].id, "lyrics");
+        assert_eq!(families[0].label, "Gradiente");
+        assert_eq!(families[1].id, "editorial");
+        assert_eq!(families[1].label, "Editorial");
+        assert_eq!(families[2].id, "discografia");
+        assert_eq!(families[2].label, "Discografía");
         for family in &families {
             assert!(!family.desc.is_empty());
             assert!(!family.font_note.is_empty());
@@ -2912,20 +2910,6 @@ mod tests {
     #[test]
     fn el_catalogo_lleva_la_familia_correcta_por_plantilla() {
         let expected = [
-            (
-                "chicha",
-                vec![
-                    "T1",
-                    "T1_PIZARRA",
-                    "T1_POLAROID",
-                    "T2",
-                    "T3",
-                    "T3_CARTEL",
-                    "T3_PIZARRA",
-                    "T5_SPLIT",
-                    "T6_ASIMETRICA",
-                ],
-            ),
             ("lyrics", vec!["LYRICS_H_DER", "LYRICS_H_IZQ", "LYRICS_V"]),
             ("editorial", vec!["EDITORIAL_H", "EDITORIAL_V"]),
             (
@@ -2947,6 +2931,14 @@ mod tests {
                 assert_eq!(item.family, family, "{}: familia equivocada", id);
             }
         }
+        let catalog = kumbia_render::template_catalog();
+        assert_eq!(
+            catalog.len(),
+            9,
+            "el catálogo solo conserva las otras familias"
+        );
+        assert!(catalog.iter().all(|item| item.family != "chicha"));
+        assert!(catalog.iter().all(|item| item.id != "RB"));
     }
 
     #[test]
@@ -2956,9 +2948,6 @@ mod tests {
         assert_eq!(params.format, "landscape");
         assert_eq!(params.template.as_deref(), Some("LYRICS_H_DER"));
         assert_eq!(params.font, "sora");
-        assert_eq!(params.lyric_style, "solid");
-        assert_eq!(params.palette, "cine");
-        assert_eq!(params.underline, "none");
         assert_eq!(params.ficha, "full");
         assert_eq!(params.lyric_size, 1.0);
         assert_eq!(params.lyric_weight, "bold");
@@ -2966,10 +2955,10 @@ mod tests {
         assert_eq!(params.artwork_path, None);
         assert!(params.artwork_h_focus_x.is_none());
 
-        let vertical = kumbia_render::embedded_template("T3").unwrap();
+        let vertical = kumbia_render::embedded_template("LYRICS_V").unwrap();
         let params = default_params_for(&vertical, "vertical");
         assert_eq!(params.format, "vertical");
-        assert_eq!(params.template.as_deref(), Some("T3"));
+        assert_eq!(params.template.as_deref(), Some("LYRICS_V"));
     }
 
     #[test]
@@ -3001,13 +2990,10 @@ mod tests {
     }
 
     #[test]
-    fn restablecer_sin_defaults_del_manifiesto_cae_a_los_de_la_app() {
-        let t1 = kumbia_render::embedded_template("T1").unwrap();
-        let params = default_params_for(&t1, "landscape");
-        assert_eq!(params.font, "lilita_one");
-        assert_eq!(params.lyric_style, "gradient");
-        assert_eq!(params.palette, "chicha");
-        assert_eq!(params.underline, "brush");
+    fn restablecer_toma_los_defaults_del_manifiesto() {
+        let template = kumbia_render::embedded_template("LYRICS_H_DER").unwrap();
+        let params = default_params_for(&template, "landscape");
+        assert_eq!(params.font, "sora");
         assert_eq!(params.highlight, "wipe");
         assert_eq!(params.backdrop_palette, "auto");
         assert_eq!(params.lyric_align, "center");
@@ -3029,9 +3015,6 @@ mod tests {
                 color: "auto".into(),
                 align: "left".into(),
                 lines: 2,
-                lyric_style: Some("solid".into()),
-                palette: Some("violeta".into()),
-                underline: Some("none".into()),
                 backdrop_palette: Some("auto".into()),
                 backdrop_color: Some("#1b0b33".into()),
                 backdrop_glow: Some("#7c3aed".into()),
@@ -3048,9 +3031,6 @@ mod tests {
                 color: "#FFC61A".into(),
                 align: "left".into(),
                 lines: 1,
-                lyric_style: None,
-                palette: None,
-                underline: None,
                 backdrop_palette: None,
                 backdrop_color: None,
                 backdrop_glow: None,
@@ -3059,17 +3039,14 @@ mod tests {
             },
         );
         params.family_profiles.insert(
-            "chicha".into(),
+            "discografia".into(),
             TypeProfile {
-                font: "lilita_one".into(),
+                font: "inter".into(),
                 weight: "normal".into(),
                 size: 1.0,
                 color: "auto".into(),
                 align: "center".into(),
                 lines: 3,
-                lyric_style: Some("gradient".into()),
-                palette: Some("chicha".into()),
-                underline: Some("brush".into()),
                 backdrop_palette: None,
                 backdrop_color: None,
                 backdrop_glow: None,
@@ -3086,7 +3063,7 @@ mod tests {
             .family_profiles
             .get("lyrics")
             .expect("la clave lyrics sobrevive");
-        assert_eq!(lyrics.lyric_style.as_deref(), Some("solid"));
+        assert_eq!(lyrics.font, "sora");
         assert_eq!(lyrics.backdrop_direction.as_deref(), Some("diagonal"));
     }
 
@@ -3103,9 +3080,6 @@ mod tests {
         }"#;
         let profile: TypeProfile = serde_json::from_str(raw).expect("debe deserializar");
         assert_eq!(profile.font, "sora");
-        assert!(profile.lyric_style.is_none());
-        assert!(profile.palette.is_none());
-        assert!(profile.underline.is_none());
         assert!(profile.backdrop_palette.is_none());
         assert!(profile.backdrop_color.is_none());
         assert!(profile.backdrop_glow.is_none());
@@ -3125,9 +3099,6 @@ mod tests {
                 color: "auto".into(),
                 align: "center".into(),
                 lines: 3,
-                lyric_style: Some("neon".into()),
-                palette: Some("fuego".into()),
-                underline: None,
                 backdrop_palette: None,
                 backdrop_color: None,
                 backdrop_glow: None,
@@ -3143,7 +3114,7 @@ mod tests {
             .get("rockola")
             .expect("la cuarta familia sobrevive");
         assert_eq!(rockola.font, "bangers");
-        assert_eq!(rockola.lyric_style.as_deref(), Some("neon"));
+        assert_eq!(rockola.lines, 3);
     }
 
     #[test]
@@ -3167,11 +3138,11 @@ mod tests {
 
     #[test]
     fn apply_ui_params_no_pisa_el_logo_de_fabrica_sin_logo_customized() {
-        let template = kumbia_render::embedded_template("T1").expect("debe existir");
+        let template = kumbia_render::embedded_template("LYRICS_H_DER").expect("debe existir");
         let manifest_x = template
             .param_default("editorial_logo_x")
             .and_then(serde_json::Value::as_f64)
-            .expect("T1 declara la posición del logo");
+            .expect("Gradiente declara la posición del logo");
 
         let mut target = template.clone();
         let params = Params {
@@ -3239,7 +3210,7 @@ mod tests {
 
     #[test]
     fn apply_ui_params_aplica_el_logo_cuando_logo_customized_es_verdadero() {
-        let mut target = kumbia_render::embedded_template("T1").expect("debe existir");
+        let mut target = kumbia_render::embedded_template("LYRICS_H_DER").expect("debe existir");
         let params = Params {
             editorial_logo_x: 0.2,
             editorial_logo_y: 0.3,
@@ -3647,7 +3618,7 @@ mod tests {
             std::env::temp_dir().join(format!("kumbia-reset-fps-{}.mp3", std::process::id()));
         let audio_str = audio.to_string_lossy().to_string();
         let params = Params {
-            template: Some("T1".into()),
+            template: Some("LYRICS_H_DER".into()),
             format: "landscape".into(),
             lyric_size: 1.4,
             ..Params::default()
@@ -4164,17 +4135,9 @@ mod tests {
     }
 
     #[test]
-    fn el_export_respeta_el_look_elegido_aunque_el_manifiesto_no_lo_declare() {
-        // T3 no declara lyric_style/palette/underline: era el caso que hacía
-        // que el preview mostrara Neón y el MP4 saliera con degradado.
-        let mut template = kumbia_render::embedded_template("T3").unwrap();
-        assert!(template.param_default("lyric_style").is_none());
-        assert!(kumbia_render::manifest_look(&template).wipe);
-
+    fn el_export_usa_el_look_fijo_del_manifiesto_y_el_fondo_elegido() {
+        let mut template = kumbia_render::embedded_template("LYRICS_H_DER").unwrap();
         let params = Params {
-            lyric_style: "neon".into(),
-            palette: "fuego".into(),
-            underline: "thin".into(),
             highlight: "full".into(),
             artwork_focus_x: 0.25,
             artwork_focus_y: 0.75,
@@ -4185,9 +4148,9 @@ mod tests {
         apply_ui_params(&mut template, &params);
 
         let look = kumbia_render::manifest_look(&template);
-        assert_eq!(look.look.style, kumbia_render::LyricStyle::Neon);
-        assert_eq!(look.look.palette.id, "fuego");
-        assert_eq!(look.look.underline, kumbia_render::Underline::Thin);
+        assert_eq!(look.look.style, kumbia_render::LyricStyle::Solid);
+        assert_eq!(look.look.palette.id, "cine");
+        assert_eq!(look.look.underline, kumbia_render::Underline::None);
         assert_eq!(look.ficha, kumbia_render::FichaLevel::Full);
         assert!(!look.breathe);
         assert!(!look.wipe);
@@ -4198,21 +4161,30 @@ mod tests {
     }
 
     #[test]
-    fn un_valor_de_familia_heredado_no_invalida_la_plantilla() {
-        let params = Params {
-            lyric_style: "neon".into(),
-            palette: "fuego".into(),
-            underline: "brush".into(),
+    fn normalize_params_migra_plantillas_chicha_a_gradiente() {
+        let mut horizontal = Params {
+            template: Some("T1_POLAROID".into()),
+            format: "landscape".into(),
             ..Params::default()
         };
-        for id in ["LYRICS_H_DER", "LYRICS_H_IZQ", "LYRICS_V"] {
-            let mut template = kumbia_render::embedded_template(id).expect("debe existir");
-            apply_ui_params(&mut template, &params);
-            assert!(
-                template.validate().is_ok(),
-                "{id} debe aceptar los valores guardados de otra familia"
-            );
-        }
+        normalize_params(&mut horizontal);
+        assert_eq!(horizontal.template.as_deref(), Some("LYRICS_H_DER"));
+
+        let mut vertical = Params {
+            template: Some("T3".into()),
+            format: "vertical".into(),
+            ..Params::default()
+        };
+        normalize_params(&mut vertical);
+        assert_eq!(vertical.template.as_deref(), Some("LYRICS_V"));
+
+        let mut rb = Params {
+            template: Some("RB".into()),
+            format: "landscape".into(),
+            ..Params::default()
+        };
+        normalize_params(&mut rb);
+        assert_eq!(rb.template.as_deref(), Some("LYRICS_H_DER"));
     }
 
     #[test]

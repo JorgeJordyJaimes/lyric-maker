@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["apps/desktop/src-tauri", "spikes/spike0-pipeline", "spikes/spike-rockola0"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 rust-version = "1.80"
 license = "LicenseRef-Proprietary"

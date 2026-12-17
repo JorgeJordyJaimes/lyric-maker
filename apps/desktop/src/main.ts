@@ -239,13 +239,10 @@ type FamilyInfo = {
   desc: string;
   font_note: string;
   fonts: string[];
-  lyric_styles: string[];
-  palettes: string[];
-  underlines: string[];
 };
 let families: FamilyInfo[] = [];
 let familyProfiles: FamilyTypeProfiles = {};
-let activeFamily: FamilyKey = "chicha";
+let activeFamily: FamilyKey = "lyrics";
 let lastOut: string | null = null;
 let saving: number | null = null;
 let frameRequest = 0;
@@ -334,7 +331,7 @@ function boundedNumber(
   return Math.min(max, Math.max(min, raw));
 }
 
-/** Un color "auto" deja que la paleta del estilo mande en la letra. */
+/** Un color "auto" deja que el color de fábrica mande en la letra. */
 function setLyricColor(value: string) {
   const auto = !HEX_COLOR.test(value);
   el.pLyricColor.dataset.auto = auto ? "1" : "0";
@@ -347,8 +344,7 @@ function familyOf(template: TemplateOption | undefined): FamilyKey {
   // quedan como derivación de compatibilidad.
   if (template?.family) return template.family;
   if (template?.editorial) return "editorial";
-  if (template?.gradient) return "lyrics";
-  return "chicha";
+  return "lyrics";
 }
 
 /** Identidad de una familia, desde `templates/familias/<id>.json`. */
@@ -361,22 +357,6 @@ function familyInfo(family: FamilyKey): {
   return f
     ? { label: f.label, desc: f.desc, fontNote: f.font_note }
     : { label: family, desc: "", fontNote: "" };
-}
-
-/** Menús de una familia: estilos, paletas y subrayados, desde sus datos.
- * Los tres vacíos = la familia no usa el sistema de color de letra.
- */
-function familyMenus(family: FamilyKey): {
-  styles: string[];
-  palettes: string[];
-  underlines: string[];
-} {
-  const f = families.find((x) => x.id === family);
-  return {
-    styles: f?.lyric_styles ?? [],
-    palettes: f?.palettes ?? [],
-    underlines: f?.underlines ?? [],
-  };
 }
 
 function metaOverrideFor(field: string): MetaOverride {
@@ -402,82 +382,15 @@ function setMetaOverride(patch: Partial<MetaOverride>) {
   scheduleSave(120);
 }
 
-const STYLE_LABELS: Record<string, string> = {
-  gradient: "Degradado",
-  solid: "Color plano",
-  neon: "Neón",
-  shadow: "Sombra dura",
-};
-
-const PALETTE_LABELS: Record<string, string> = {
-  chicha: "Chicha",
-  fuego: "Fuego",
-  lima: "Lima",
-  oceano: "Océano",
-  violeta: "Violeta",
-  dorado: "Dorado",
-  cine: "Cine",
-};
-
-const UNDERLINE_LABELS: Record<string, string> = {
-  brush: "Pincelada",
-  thin: "Línea fina",
-  none: "Sin subrayado",
-};
-
-/**
- * Rehace las opciones de un selector con las de la familia activa. Un valor
- * guardado fuera de la lista se conserva como «heredado» para no romper el
- * WYSIWYG de proyectos viejos.
- */
-function setChoices(
-  select: HTMLSelectElement,
-  allowed: string[],
-  labels: Record<string, string>,
-): boolean {
-  const current = select.value;
-  const legacy = current !== "" && !allowed.includes(current);
-  select.replaceChildren();
-  for (const value of allowed) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = labels[value] ?? value;
-    select.appendChild(option);
-  }
-  if (legacy) {
-    const option = document.createElement("option");
-    option.value = current;
-    option.textContent = `${labels[current] ?? current} (heredado)`;
-    select.appendChild(option);
-  }
-  if (current) select.value = current;
-  return legacy;
-}
-
-/** Aviso discreto para un valor heredado que el render sigue respetando. */
-function setLegacyNote(node: HTMLElement, value: string, labels: Record<string, string>, visible: boolean) {
-  node.textContent = visible
-    ? `«${labels[value] ?? value}» no pertenece a esta familia; se conserva para no cambiar el render. Restablecer esta familia lo corrige.`
-    : "";
-  node.classList.toggle("hidden", !visible);
-}
-
-/** Perfil inicial de una familia, derivado de los defaults de su manifiesto.
- * La fábrica de estilo/paleta/subrayado cuando el manifiesto no declara valor
- * es el primer ítem del menú de la familia (regla del contrato).
- */
+/** Perfil inicial de una familia, derivado de los defaults de su manifiesto. */
 function defaultTypeProfile(template: TemplateOption | undefined): TypeProfile {
-  const menus = familyMenus(template ? familyOf(template) : "chicha");
   return {
-    font: template?.default_font ?? "lilita_one",
+    font: template?.default_font ?? "sora",
     weight: template?.default_lyric_weight ?? "normal",
     size: template?.default_lyric_size ?? 1,
     color: template?.default_lyric_color ?? "auto",
     align: template?.default_lyric_align ?? "center",
     lines: template?.default_lyric_lines ?? 3,
-    lyric_style: template?.default_lyric_style ?? menus.styles[0],
-    palette: template?.default_palette ?? menus.palettes[0],
-    underline: template?.default_underline ?? menus.underlines[0],
     backdrop_palette: template?.default_backdrop_palette ?? "auto",
     backdrop_color: "#1b0b33",
     backdrop_glow: "#7c3aed",
@@ -494,9 +407,6 @@ function readTypeProfile(): TypeProfile {
     color: el.pLyricColor.dataset.auto === "0" ? el.pLyricColor.value : "auto",
     align: el.pLyricAlign.value,
     lines: Number(el.pLyricLines.value),
-    lyric_style: el.pStyle.value,
-    palette: el.pPalette.value,
-    underline: el.pUnderline.value,
     backdrop_palette: el.pBackdrop.value,
     backdrop_color: el.pBackdropColor.value,
     backdrop_glow: el.pBackdropGlow.value,
@@ -508,7 +418,7 @@ function readTypeProfile(): TypeProfile {
 /** Aplica un perfil de familia a los controles.
  *
  * El bloque de fondo solo se aplica si la plantilla destino lo usa: el perfil
- * de Chicha o Editorial lo lleva guardado, pero restaurarlo no tendría efecto.
+ * de Editorial lo lleva guardado, pero restaurarlo no tendría efecto.
  */
 function applyTypeProfile(profile: TypeProfile, template: TemplateOption | undefined) {
   populateFonts(profile.font);
@@ -519,9 +429,6 @@ function applyTypeProfile(profile: TypeProfile, template: TemplateOption | undef
   setLyricColor(profile.color);
   el.pLyricAlign.value = profile.align;
   el.pLyricLines.value = String(profile.lines);
-  if (profile.lyric_style) el.pStyle.value = profile.lyric_style;
-  if (profile.palette) el.pPalette.value = profile.palette;
-  if (profile.underline) el.pUnderline.value = profile.underline;
   if (template?.gradient || template?.panel_gradient) {
     if (profile.backdrop_palette) el.pBackdrop.value = profile.backdrop_palette;
     if (profile.backdrop_color) el.pBackdropColor.value = profile.backdrop_color;
@@ -719,9 +626,6 @@ type PanelControl = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const SELECT_DEFAULT_FIELDS: Partial<Record<string, keyof TemplateOption>> = {
   "p-ficha": "default_ficha",
   "p-font": "default_font",
-  "p-style": "default_lyric_style",
-  "p-palette": "default_palette",
-  "p-underline": "default_underline",
   "p-highlight": "default_highlight",
   "p-backdrop": "default_backdrop_palette",
   "p-lyric-weight": "default_lyric_weight",
@@ -762,14 +666,8 @@ function controlDefault(c: PanelControl): string | null {
     if (!field) return null;
     const value = activeTemplate()?.[field];
     if (value !== null && value !== undefined) return String(value);
-    // Sin default en el manifiesto: la fábrica es el primer ítem del menú de
-    // la familia (p. ej. T2 o T3 sin estilo/paleta/subrayado declarados).
-    // Coincide con los tres fallbacks que antes vivían aquí a mano. p-ficha
-    // sin región queda deshabilitada y oculta en syncFormatUi.
-    const family = familyOf(activeTemplate());
-    if (c.id === "p-style") return familyMenus(family).styles[0] ?? null;
-    if (c.id === "p-palette") return familyMenus(family).palettes[0] ?? null;
-    if (c.id === "p-underline") return familyMenus(family).underlines[0] ?? null;
+    // Sin default en el manifiesto el control no se rastrea; p-ficha sin
+    // región queda deshabilitada y oculta en syncFormatUi.
     return null;
   }
   if (c instanceof HTMLInputElement) {
@@ -1267,44 +1165,13 @@ function syncFormatUi() {
   el.pBackdropColor.disabled = !showGradient || !backdropManual;
   el.pBackdropGlow.disabled = !showGradient || !backdropManual;
 
-  // Color y fondo: un solo sistema por familia, leído de sus menús. Los tres
-  // menús vacíos = la familia no usa el sistema de color de letra.
-  const menus = familyMenus(family);
-  const sinSistema =
-    menus.styles.length === 0 &&
-    menus.palettes.length === 0 &&
-    menus.underlines.length === 0;
-  el.lyricColorControls.classList.toggle("hidden", sinSistema);
-  if (!sinSistema) {
-    const styleLegacy = setChoices(el.pStyle, menus.styles, STYLE_LABELS);
-    const paletteLegacy = setChoices(el.pPalette, menus.palettes, PALETTE_LABELS);
-    const underlineLegacy = setChoices(
-      el.pUnderline,
-      menus.underlines,
-      UNDERLINE_LABELS,
-    );
-    // Cada campo se muestra solo si su familia ofrece ese menú.
-    el.styleField.classList.toggle("hidden", menus.styles.length === 0);
-    el.paletteField.classList.toggle("hidden", menus.palettes.length === 0);
-    el.underlineField.classList.toggle("hidden", menus.underlines.length === 0);
-    setLegacyNote(el.styleLegacy, el.pStyle.value, STYLE_LABELS, styleLegacy);
-    setLegacyNote(el.paletteLegacy, el.pPalette.value, PALETTE_LABELS, paletteLegacy);
-    setLegacyNote(el.underlineLegacy, el.pUnderline.value, UNDERLINE_LABELS, underlineLegacy);
-  } else {
-    for (const note of [el.styleLegacy, el.paletteLegacy, el.underlineLegacy]) {
-      note.textContent = "";
-      note.classList.add("hidden");
-    }
-  }
   // El botón automático habla del sistema de color del motor: en Editorial el
-  // auto es el acento, no la paleta.
-  el.lyricColorAuto.textContent = editorial ? "Usar el acento" : "Usar la paleta";
+  // auto es el acento; en Gradiente, el color de fábrica de su look.
+  el.lyricColorAuto.textContent = editorial ? "Usar el acento" : "Usar color automático";
 
   // La tipografía a medida es de las familias Gradiente y Editorial: en las
   // demás plantillas el motor conserva su composición. Lo que no aplica se
-  // oculta (mismo criterio que el color por familia): los valores quedan
-  // guardados y reaparecen al volver a una familia que sí los usa. El color
-  // manual vive junto al resto del color de la letra, en Diseño.
+  // oculta. El color manual vive junto al fondo, en Diseño.
   el.lyricTypeControls.classList.toggle("hidden", !lyricFamily);
   el.lyricManualColor.classList.toggle("hidden", !lyricFamily);
   el.pLyricSize.disabled = !lyricFamily;
@@ -1518,7 +1385,7 @@ function fillMeta(meta: Meta) {
 function fillParams(params: Params, fps: number) {
   el.pFicha.value = params.ficha;
   el.pFormat.value = params.format;
-  const defaultId = params.format === "vertical" ? "T3" : "T1_POLAROID";
+  const defaultId = params.format === "vertical" ? "LYRICS_V" : "LYRICS_H_DER";
   populateTemplates(params.format, params.template ?? defaultId);
   familyProfiles = { ...(params.family_profiles ?? {}) };
   const active = templates.find((t) => t.id === el.pTemplate.value);
@@ -1532,11 +1399,8 @@ function fillParams(params: Params, fps: number) {
       align: params.lyric_align,
       lines: params.lyric_lines,
     };
-  // Campos de aspecto del perfil: si el sidecar no los trae, se siembran desde
+  // Campos de fondo del perfil: si el sidecar no los trae, se siembran desde
   // params — el snapshot por formato manda al abrir y al cambiar de formato.
-  profile.lyric_style ??= params.lyric_style;
-  profile.palette ??= params.palette;
-  profile.underline ??= params.underline;
   profile.backdrop_palette ??= params.backdrop_palette;
   profile.backdrop_color ??= params.backdrop_color;
   profile.backdrop_glow ??= params.backdrop_glow;
@@ -1544,15 +1408,12 @@ function fillParams(params: Params, fps: number) {
   profile.backdrop_direction ??= params.backdrop_direction;
   familyProfiles[activeFamily] = profile;
   applyTypeProfile(profile, active);
-  el.pStyle.value = params.lyric_style;
   el.pHighlight.value = params.highlight;
-  el.pPalette.value = params.palette;
   el.pBackdrop.value = params.backdrop_palette;
   el.pBackdropColor.value = hexOr(params.backdrop_color, "#1b0b33");
   el.pBackdropGlow.value = hexOr(params.backdrop_glow, "#7c3aed");
   el.pBackdropIntensity.value = String(params.backdrop_intensity);
   el.pBackdropDirection.value = params.backdrop_direction;
-  el.pUnderline.value = params.underline;
   el.pArtworkFit.value = params.artwork_fit ?? "cover";
   const normalized: Record<string, MetaOverride> = {};
   for (const [field, value] of Object.entries(params.meta_overrides ?? {})) {
@@ -2603,11 +2464,8 @@ el.scrub.addEventListener("input", () => {
   el.pFicha,
   el.pArtworkFit,
   el.pFps,
-  el.pStyle,
-  el.pPalette,
   el.pBackdrop,
   el.pBackdropDirection,
-  el.pUnderline,
   el.pHighlight,
   el.pLyricAlign,
   el.pLyricLines,
@@ -2689,14 +2547,11 @@ el.lyricColorAuto.addEventListener("click", () => {
 el.resetFamilyType.addEventListener("click", () => {
   const template = templates.find((t) => t.id === el.pTemplate.value);
   const family = familyOf(template);
-  // Restaura SOLO tipografía. El estilo, la paleta, el subrayado y el fondo
-  // son del usuario y se conservan, como antes del contrato de familias.
+  // Restaura SOLO tipografía. El fondo es del usuario y se conserva, como
+  // antes del contrato de familias.
   const current = readTypeProfile();
   const profile: TypeProfile = {
     ...defaultTypeProfile(template),
-    lyric_style: current.lyric_style,
-    palette: current.palette,
-    underline: current.underline,
     backdrop_palette: current.backdrop_palette,
     backdrop_color: current.backdrop_color,
     backdrop_glow: current.backdrop_glow,
@@ -3313,8 +3168,8 @@ function weightNumber(value: string, font: FontOption | undefined): number {
 }
 
 /**
- * El peso solo se filtra en las familias con catálogo cerrado. La chicha
- * conserva los pesos históricos porque sus fuentes de una cara usan refuerzo.
+ * El peso se filtra en las familias con catálogo cerrado; las fuentes de una
+ * sola cara usan refuerzo con los pesos históricos.
  * `clamp` elige el peso real más cercano al cambiar de fuente; al abrir un
  * proyecto se conserva el valor viejo como heredado.
  */
@@ -3373,8 +3228,8 @@ function populateWeights(selected?: string | null, clamp = false) {
 /** Muestra el nombre de la familia en su propia tipografía. */
 function updateFontPreview() {
   const css = fontPreviewFamily(el.pFont.value);
-  // La fuente elegida se ve en todas las familias (en chicha viste el
-  // rótulo); sin muestra disponible el bloque se oculta, como siempre.
+  // La fuente elegida se ve en todas las familias; sin muestra disponible el
+  // bloque se oculta, como siempre.
   if (!css) {
     el.fontPreview.classList.add("hidden");
     el.fontPreview.style.fontFamily = "";
@@ -3420,8 +3275,8 @@ function populateFonts(selected?: string | null) {
   }
   el.pFont.appendChild(recGroup);
 
-  // Las fuentes del sistema siguen disponibles en chicha; en las familias
-  // cerradas (Gradiente/Editorial) romperían la identidad determinista.
+  // Las familias cerradas solo ofrecen su catálogo: una fuente del sistema
+  // rompería la identidad determinista.
   const systemAllowed = allowed?.filter((id) => id.startsWith("system:")) ?? [];
   if (!allowed && fontCatalog.system.length > 0) {
     const sysGroup = document.createElement("optgroup");
@@ -3473,7 +3328,8 @@ function populateFonts(selected?: string | null) {
     renderEditorialPalettes();
     const active = project as ProjectView | null;
     const format = active?.params.format ?? el.pFormat.value;
-    const selected = active?.params.template ?? (format === "vertical" ? "T3" : "T1_POLAROID");
+    const selected =
+      active?.params.template ?? (format === "vertical" ? "LYRICS_V" : "LYRICS_H_DER");
     populateTemplates(format, selected);
     populateFonts(el.pFont.value || active?.params.font);
     syncFormatUi();
@@ -3488,7 +3344,7 @@ function populateFonts(selected?: string | null) {
     const catalog = await invoke<FontCatalog>("list_fonts");
     fontCatalog = catalog;
     const current =
-      el.pFont.value || (project as ProjectView | null)?.params.font || "lilita_one";
+      el.pFont.value || (project as ProjectView | null)?.params.font || "sora";
     populateFonts(current);
   } catch {
     // Mantiene la opción por defecto si falla la enumeración.
@@ -3750,8 +3606,6 @@ function currentParams(override?: { format?: string; template?: string | null })
     format,
     template,
     font: el.pFont.value,
-    lyric_style: el.pStyle.value,
-    palette: el.pPalette.value,
     backdrop_palette: el.pBackdrop.value,
     backdrop_color: el.pBackdropColor.value,
     backdrop_glow: el.pBackdropGlow.value,
@@ -3815,7 +3669,6 @@ function currentParams(override?: { format?: string; template?: string | null })
     editorial_meta_v_year: vertical
       ? meta[2]
       : (stored?.editorial_meta_v_year ?? 1),
-    underline: el.pUnderline.value,
     highlight: el.pHighlight.value,
     artwork_path: stored?.artwork_path ?? null,
     artwork_none: stored?.artwork_none ?? false,

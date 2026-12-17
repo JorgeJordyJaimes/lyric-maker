@@ -40,9 +40,9 @@ pub struct Fonts {
 }
 
 /// Fuente display, empaquetada para que el render no dependa del sistema.
-const BUNGEE: &[u8] = include_bytes!("../../../templates/T1/fonts/Bungee-Regular.ttf");
+const BUNGEE: &[u8] = include_bytes!("../../../templates/LYRICS_BASE/fonts/Bungee-Regular.ttf");
 /// Fuente de la letra, redonda y de peso alto.
-const SNIGLET: &[u8] = include_bytes!("../../../templates/T1/fonts/Sniglet-ExtraBold.ttf");
+const SNIGLET: &[u8] = include_bytes!("../../../templates/LYRICS_BASE/fonts/Sniglet-ExtraBold.ttf");
 
 impl Fonts {
     /// Carga las fuentes del sistema.
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn decodifica_y_reescala_un_png() {
-        let bytes = include_bytes!("../../../templates/T1/layers/wordmark.png");
+        let bytes = include_bytes!("../../../templates/LYRICS_BASE/layers/wordmark.png");
         let logo = Raster::from_png(bytes).expect("el PNG debe decodificar");
         assert!(logo.width() > 100);
         assert!(logo.height() > 100);

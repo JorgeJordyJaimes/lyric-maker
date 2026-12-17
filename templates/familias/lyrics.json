@@ -4,8 +4,5 @@
   "label": "Gradiente",
   "desc": "foto a sangre y letra cinematográfica",
   "font_note": "La letra usa la fuente elegida; el título va en Space Grotesk, los metadatos en Manrope y los tiempos en DM Sans.",
-  "fonts": ["sora", "manrope", "space_grotesk", "dmsans"],
-  "lyric_styles": ["solid", "gradient"],
-  "palettes": ["cine", "violeta", "oceano"],
-  "underlines": ["none", "thin"]
+  "fonts": ["sora", "manrope", "space_grotesk", "dmsans"]
 }
