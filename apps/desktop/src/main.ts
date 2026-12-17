@@ -252,6 +252,7 @@ let frameRequest = 0;
 let inFlight = false;
 let pendingFrame: number | null = null;
 let exporting = false;
+let exportKind: "clip" | "rockola" = "clip";
 let exportStartedAt = 0;
 let exportAudioContext: AudioContext | null = null;
 
@@ -307,6 +308,7 @@ let markHistory: MarkAction[] = [];
 let pendingGapPlan: GapPlan | null = null;
 let gapReturnFocus: HTMLElement | null = null;
 let lyricsDirty = false;
+let lyricsRevision = 0;
 let lyricsSaveChain: Promise<void> = Promise.resolve();
 let lyricsClock: number | null = null;
 let lyricsScrubbing = false;
@@ -319,6 +321,18 @@ let linesSyncToken = 0;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const hexOr = (value: string, fallback: string) =>
   HEX_COLOR.test(value) ? value : fallback;
+
+/** Lee un número de un control acotado al rango que acepta el backend. */
+function boundedNumber(
+  input: HTMLInputElement,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  const raw = Number(input.value);
+  if (input.value.trim() === "" || !Number.isFinite(raw)) return fallback;
+  return Math.min(max, Math.max(min, raw));
+}
 
 /** Un color "auto" deja que la paleta del estilo mande en la letra. */
 function setLyricColor(value: string) {
@@ -644,7 +658,7 @@ function rangeDefault(input: HTMLInputElement): number {
 }
 
 /**
- * Relleno visual de unrange: fija `--fill` (0–100 %) según su valor, para
+ * Relleno visual de una barra: fija `--fill` (0–100 %) según su valor, para
  * que la pista CSS se pinte hasta el pulgar. Se llama en cada sitio donde
  * el código mueve un deslizador (parámetros, transporte, volumen).
  */
@@ -719,8 +733,6 @@ const SELECT_DEFAULT_FIELDS: Partial<Record<string, keyof TemplateOption>> = {
 const FIXED_TEXT_DEFAULTS: Record<string, string> = {
   "p-end-message": "Mira el video completo con letra en el canal",
   "p-end-cta": "Suscríbete para más",
-  "p-end-video-label": "Video recomendado",
-  "p-end-playlist-label": "Lista de reproducción",
 };
 
 /** Variación editorial activa: es la fábrica de sus tres colores. */
@@ -1099,7 +1111,7 @@ async function requestFrame(t: number, force = false) {
   inFlight = true;
   const token = ++frameRequest;
   try {
-    // Llegan bytes PNG crudos, no una URL base64: menos peso por fotograma.
+    // Llegan píxeles RGBA crudos, no una URL base64: menos peso por fotograma.
     const endMs = clipEndMs();
     const bytes = rockola
       ? await invoke<ArrayBuffer>("rockola_preview_frame", {
@@ -1222,7 +1234,6 @@ function syncFormatUi() {
   el.pFicha.disabled = active ? !active.has_ficha : format === "vertical";
   el.editorialArtistField.classList.toggle("hidden", !hasArtwork);
   el.trackSection.classList.remove("hidden");
-  syncEndScreenUi();
 
   // Imagen: portada solo si la plantilla la usa; insignia y disco en Editorial.
   el.artworkGroup.classList.toggle("hidden", !hasArtwork);
@@ -1308,7 +1319,7 @@ function syncFormatUi() {
   }
   el.resetFamilyType.classList.toggle("hidden", !lyricFamily);
 
-  syncEditorialUi(false);
+  syncEditorialUi();
   const vertical = format === "vertical";
   el.clipFields.classList.toggle("hidden", !vertical);
   el.fromNow.classList.toggle("hidden", !vertical);
@@ -1439,10 +1450,12 @@ async function doSaveNow(): Promise<boolean> {
     // Otra canción o la rockola reemplazó el proyecto mientras se guardaba:
     // el resultado viejo no debe pisar la ventana actual.
     if (project !== target) return false;
-    project.params = params;
+    // Se adopta lo normalizado por el backend (rutas inválidas limpiadas,
+    // perfiles al día): la ventana y el sidecar cuentan lo mismo.
+    project.params = result.params;
     project.meta = meta;
     project.fps = fps;
-    project.format_profiles = formatProfiles;
+    project.format_profiles = result.format_profiles;
     project.wordmark = result.wordmark;
     if (adjustingLogo) placeHandle();
     await requestFrame(Number(el.scrub.value), true);
@@ -1668,9 +1681,6 @@ function fillEndScreen(params: Params) {
   el.pEndLogo.checked = params.end_screen_show_logo;
   el.pEndShowMessage.checked = params.end_screen_show_message;
   el.pEndShowCta.checked = params.end_screen_show_cta;
-  el.pEndZones.checked = params.end_screen_show_zones;
-  el.pEndVideoLabel.value = params.end_screen_video_label;
-  el.pEndPlaylistLabel.value = params.end_screen_playlist_label;
   el.pEndBg.value = hexOr(params.end_screen_bg, "#101010");
   el.pEndText.value = hexOr(params.end_screen_text, "#f4efe2");
   el.pEndAccent.value = hexOr(params.end_screen_accent, "#c6f24b");
@@ -1678,12 +1688,10 @@ function fillEndScreen(params: Params) {
 }
 
 function syncEndScreenUi() {
-  if (!el.endYoutubeFields) return;
   const enabled = el.pEndEnabled.checked;
   const vertical = el.pFormat.value === "vertical";
-  // El cierre horizontal solo usa logo y animación; mensaje, llamada y zonas
-  // quedan para el cierre vertical.
-  el.endYoutubeFields.classList.add("hidden");
+  // El cierre horizontal solo usa logo y animación; mensaje y llamada quedan
+  // para el cierre vertical.
   el.endTiktokFields.classList.toggle("hidden", !vertical);
   el.endMessageField.classList.toggle("hidden", !vertical);
   el.endCtaField.classList.toggle("hidden", !vertical);
@@ -1699,9 +1707,6 @@ function syncEndScreenUi() {
     el.pEndLogo,
     el.pEndShowMessage,
     el.pEndShowCta,
-    el.pEndZones,
-    el.pEndVideoLabel,
-    el.pEndPlaylistLabel,
     el.pEndBg,
     el.pEndText,
     el.pEndAccent,
@@ -1742,7 +1747,7 @@ function renderEditorialPalettes() {
   }
 }
 
-function syncEditorialUi(updateColors = false) {
+function syncEditorialUi() {
   const template = templates.find((t) => t.id === el.pTemplate.value);
   const editorial = !!template?.editorial;
   const hasLogo = !!template?.has_logo;
@@ -1806,9 +1811,6 @@ function syncEditorialUi(updateColors = false) {
   // Siempre disponible: también limpia una posición global vieja de
   // `plantillas.json` que la UI no puede detectar por sí sola.
   el.resetLogo.disabled = !hasLogo;
-  if (editorial && updateColors && project) {
-    fillEditorial(project.params);
-  }
   syncLogoUi();
 }
 
@@ -1868,12 +1870,26 @@ function currentTimeMs(): number {
 /** Fin efectivo del clip: en vertical manda `to`; en horizontal, todo el audio.
  * Ignorar `to` en horizontal evita que un `clip_to` viejo, guardado por un
  * perfil vertical, silencie la canción al entrar en el fundido del cierre. */
+/** Límites del clip tal como los usa preview, guardado y exportación. */
+function clipInputs(format = el.pFormat.value): { fromS: number; toS: number } {
+  const durationS = Math.max(0, (project?.duration_ms ?? 0) / 1000);
+  if (format !== "vertical") return { fromS: 0, toS: durationS };
+  const rawFrom = Number(el.from.value);
+  const rawTo = Number(el.to.value);
+  const fromS = Number.isFinite(rawFrom)
+    ? Math.min(Math.max(rawFrom, 0), durationS)
+    : 0;
+  const toS =
+    Number.isFinite(rawTo) && rawTo > 0
+      ? Math.min(rawTo, durationS)
+      : durationS;
+  return { fromS, toS };
+}
+
 function clipEndMs(): number {
   if (!project) return 0;
-  if (el.pFormat.value !== "vertical") return project.duration_ms;
-  const seconds = Number(el.to.value);
-  if (!Number.isFinite(seconds) || seconds <= 0) return project.duration_ms;
-  return Math.max(1, Math.min(project.duration_ms, Math.round(seconds * 1000)));
+  const { toS } = clipInputs();
+  return Math.max(1, Math.min(project.duration_ms, Math.round(toS * 1000)));
 }
 
 /** Duración del documento activo (canción o rockola), en milisegundos. */
@@ -1886,11 +1902,10 @@ function activeDurationMs(): number {
 function clipRangeMs(): { start: number; end: number } {
   if (rockola) return { start: 0, end: rockola.project.audio.duration_ms };
   if (!project) return { start: 0, end: 0 };
-  const vertical = el.pFormat.value === "vertical";
-  const fromS = vertical ? Number(el.from.value) : 0;
-  const start = Number.isFinite(fromS) ? Math.max(0, fromS * 1000) : 0;
-  const end = clipEndMs();
-  return { start, end: end > start ? end : project.duration_ms };
+  const { fromS, toS } = clipInputs();
+  const start = Math.round(fromS * 1000);
+  const end = Math.round(toS * 1000);
+  return end > start ? { start, end } : { start: 0, end: project.duration_ms };
 }
 
 /** Recarga el audio desde el archivo del proyecto y espera a que esté listo. */
@@ -2296,11 +2311,17 @@ async function saveRockola(): Promise<boolean> {
 }
 
 async function openRockolaFile() {
-  const path = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: "Proyecto rockola", extensions: ["json"] }],
-  });
+  let path: unknown;
+  try {
+    path = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Proyecto rockola", extensions: ["json"] }],
+    });
+  } catch (e) {
+    setStatus(`No se pudo abrir el diálogo de archivo: ${e}`, "error");
+    return;
+  }
   if (typeof path !== "string") return;
   try {
     enterRockola(await invoke<RockolaView>("load_rockola_project", { path }));
@@ -2313,11 +2334,17 @@ el.pickRockola.addEventListener("click", () => void openRockolaFile());
 el.rockolaOpen.addEventListener("click", () => void openRockolaFile());
 
 el.rockolaNew.addEventListener("click", async () => {
-  const path = await open({
-    multiple: false,
-    directory: false,
-    filters: [{ name: "Audio maestro", extensions: ["mp3", "flac", "m4a", "wav", "ogg"] }],
-  });
+  let path: unknown;
+  try {
+    path = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Audio maestro", extensions: ["mp3", "flac", "m4a", "wav"] }],
+    });
+  } catch (e) {
+    setStatus(`No se pudo abrir el diálogo de archivo: ${e}`, "error");
+    return;
+  }
   if (typeof path !== "string") return;
   try {
     enterRockola(await invoke<RockolaView>("new_rockola_project", { audioPath: path }));
@@ -2329,31 +2356,48 @@ el.rockolaNew.addEventListener("click", async () => {
 el.rockolaSave.addEventListener("click", () => void saveRockola());
 
 el.rockolaExport.addEventListener("click", async () => {
-  if (!rockola || !(await saveRockola())) return;
+  if (!rockola || exporting || !(await saveRockola())) return;
   const stem =
     rockola.audio_path
       .split(/[\\/]/)
       .pop()
       ?.replace(/\.[^.]+$/, "") ?? "rockola";
-  const out = await save({
-    defaultPath: `${rockola.base_dir}\\${stem}.mp4`,
-    filters: [{ name: "Video MP4", extensions: ["mp4"] }],
-  });
+  let out: string | null = null;
+  try {
+    out = await save({
+      defaultPath: `${rockola.base_dir}\\${stem}.mp4`,
+      filters: [{ name: "Video MP4", extensions: ["mp4"] }],
+    });
+  } catch (e) {
+    setStatus(`No se pudo abrir el diálogo de guardado: ${e}`, "error");
+    return;
+  }
   if (typeof out !== "string") return;
-  el.rockolaExport.disabled = true;
-  setStatus("Exportando rockola… puede tardar.");
+
+  stopPlayback();
+  beginExportUi("rockola");
   try {
     const s = await invoke<ClipSummary>("export_rockola", { out, fromS: 0, seconds: null });
+    lastOut = s.out;
+    el.open.classList.remove("hidden");
+    el.progress.style.width = "100%";
+    el.progressPct.textContent = "100 %";
+    el.progressEta.textContent = "Listo";
+    playExportDoneSound();
+    const detail = `${s.frames} fotogramas en ${s.elapsed_s.toFixed(1)} s.`;
     setStatus(
       s.warnings.length > 0
-        ? `Rockola exportada con aviso: ${s.warnings[0]}`
-        : `Rockola exportada: ${s.frames} fotogramas en ${s.elapsed_s.toFixed(1)} s.`,
+        ? `Rockola exportada con avisos: ${s.warnings.join("; ")} (${detail})`
+        : `Rockola exportada: ${detail}`,
       s.warnings.length > 0 ? "info" : "ok",
     );
   } catch (e) {
     setStatus(`No se pudo exportar la rockola: ${e}`, "error");
+    el.progress.style.width = "0%";
+    el.progressPct.textContent = "0 %";
+    el.progressEta.textContent = "";
   } finally {
-    el.rockolaExport.disabled = !rockola;
+    endExportUi();
   }
 });
 
@@ -2424,11 +2468,17 @@ async function rockolaCardClick(ev: MouseEvent, kind: "seg" | "cue") {
     return;
   }
   if (act === "pick-artwork" || act === "pick-photo" || act === "pick-image") {
-    const path = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "Imagen", extensions: ["png", "jpg", "jpeg", "webp"] }],
-    });
+    let path: unknown;
+    try {
+      path = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "Imagen", extensions: ["png", "jpg", "jpeg", "webp"] }],
+      });
+    } catch (e) {
+      setStatus(`No se pudo abrir el diálogo de imagen: ${e}`, "error");
+      return;
+    }
     if (typeof path !== "string") return;
     const fieldName =
       act === "pick-artwork" ? "artwork" : act === "pick-photo" ? "artist_photo" : "image";
@@ -2550,25 +2600,24 @@ el.scrub.addEventListener("input", () => {
 });
 
 [
-  el.mArtist,
-  el.mTitle,
-  el.mAlbum,
-  el.mYear,
-  el.mLabel,
   el.pFicha,
   el.pArtworkFit,
   el.pFps,
-  el.pFont,
   el.pStyle,
   el.pPalette,
   el.pBackdrop,
   el.pBackdropDirection,
   el.pUnderline,
   el.pHighlight,
-  el.pLyricWeight,
   el.pLyricAlign,
   el.pLyricLines,
 ].forEach((input) => input.addEventListener("change", () => scheduleSave()));
+
+// Los datos de la ficha se actualizan mientras se escriben, como los demás
+// textos: el preview no espera a salir del campo.
+for (const input of [el.mArtist, el.mTitle, el.mAlbum, el.mYear, el.mLabel]) {
+  input.addEventListener("input", () => scheduleSave(300));
+}
 
 el.metaAdjustField.addEventListener("change", syncMetaAdjust);
 el.metaAdjustColor.addEventListener("input", () => {
@@ -2693,8 +2742,8 @@ el.resetFamily.addEventListener("click", async () => {
 
   // El resaltado y la variación editorial son de la plantilla: keyados por
   // los booleans del motor, no por nombre de familia. El resto del look ya
-  // lo aplicó el perfil (con el bloque de fondo solo en plantillas gradient).
-  if (!template?.editorial && template?.default_highlight) {
+  // lo aplicó el perfil.
+  if (template?.default_highlight) {
     el.pHighlight.value = template.default_highlight;
   }
   if (template?.editorial) {
@@ -2749,6 +2798,7 @@ el.pEndEnabled.addEventListener("change", () => {
 });
 el.pEndTiktok.addEventListener("change", () => {
   syncEndScreenUi();
+  applyVolume(volumeLevel);
   scheduleSave(80);
 });
 for (const control of [
@@ -2760,14 +2810,13 @@ for (const control of [
   el.pEndLogo,
   el.pEndShowMessage,
   el.pEndShowCta,
-  el.pEndZones,
 ]) {
   control.addEventListener("change", () => {
     applyVolume(volumeLevel);
     scheduleSave(120);
   });
 }
-for (const control of [el.pEndMessage, el.pEndCta, el.pEndVideoLabel, el.pEndPlaylistLabel]) {
+for (const control of [el.pEndMessage, el.pEndCta]) {
   control.addEventListener("input", () => scheduleSave(300));
 }
 for (const control of [el.pEndBg, el.pEndText, el.pEndAccent]) {
@@ -3088,9 +3137,7 @@ el.export.addEventListener("click", async () => {
   // flush, el MP4 salía con la configuración anterior sin que nadie avisara.
   if (!(await flushSave())) return;
 
-  const vertical = el.pFormat.value === "vertical";
-  const fromS = vertical ? Number(el.from.value) : 0;
-  const toS = vertical ? Number(el.to.value) : project.duration_ms / 1000;
+  const { fromS, toS } = clipInputs();
   if (!Number.isFinite(fromS) || !Number.isFinite(toS) || fromS < 0) {
     setStatus("El tiempo inicial debe ser mayor o igual a 0.", "error");
     return;
@@ -3115,18 +3162,7 @@ el.export.addEventListener("click", async () => {
   if (!out) return;
 
   stopPlayback();
-  exporting = true;
-  el.pick.disabled = true;
-  el.reset.disabled = true;
-  el.lyricsOpen.disabled = true;
-  el.export.disabled = true;
-  el.cancel.classList.remove("hidden");
-  el.open.classList.add("hidden");
-  el.progress.style.width = "0%";
-  el.progressPct.textContent = "0 %";
-  el.progressEta.textContent = "Calculando…";
-  exportStartedAt = performance.now();
-  setStatus("Renderizando…");
+  beginExportUi("clip");
 
   try {
     const clip = await invoke<ClipSummary>("export_clip", {
@@ -3165,10 +3201,7 @@ el.export.addEventListener("click", async () => {
     el.progressPct.textContent = "0 %";
     el.progressEta.textContent = "";
   } finally {
-    exporting = false;
-    el.pick.disabled = false;
-    syncModeControls();
-    el.cancel.classList.add("hidden");
+    endExportUi();
   }
 });
 
@@ -3208,7 +3241,9 @@ void listen<{ done: number; total: number }>("export-progress", (event) => {
   } else {
     el.progressEta.textContent = "· terminando";
   }
-  setStatus(`Renderizando… ${pct.toFixed(0)} %`);
+  setStatus(
+    `${exportKind === "rockola" ? "Exportando rockola" : "Renderizando"}… ${pct.toFixed(0)} %`,
+  );
 }).catch(() => {
   // Sin el canal de progreso el render igual avisa al terminar; no se
   // interrumpe nada por no poder dibujar la barra.
@@ -3571,6 +3606,45 @@ let lastVolume = 1;
 let volumeLevel = 1;
 
 /** Factor de fade de la pantalla final; no altera el volumen elegido. */
+function beginExportUi(kind: "clip" | "rockola") {
+  exporting = true;
+  exportKind = kind;
+  el.pick.disabled = true;
+  el.pickRockola.disabled = true;
+  el.reset.disabled = true;
+  el.lyricsOpen.disabled = true;
+  el.export.disabled = true;
+  el.rockolaExport.disabled = true;
+  el.rockolaSave.disabled = true;
+  el.rockolaNew.disabled = true;
+  el.rockolaOpen.disabled = true;
+  el.rockolaAddSegment.disabled = true;
+  el.rockolaAddCue.disabled = true;
+  el.cancel.classList.remove("hidden");
+  el.open.classList.add("hidden");
+  el.progress.style.width = "0%";
+  el.progressPct.textContent = "0 %";
+  el.progressEta.textContent = "Calculando…";
+  exportStartedAt = performance.now();
+  document.querySelector<HTMLElement>(".inspector")?.setAttribute("inert", "");
+  setStatus(kind === "rockola" ? "Exportando rockola… puede tardar." : "Renderizando…");
+}
+
+function endExportUi() {
+  exporting = false;
+  el.pick.disabled = false;
+  el.pickRockola.disabled = false;
+  el.rockolaNew.disabled = false;
+  el.rockolaOpen.disabled = false;
+  el.rockolaSave.disabled = !rockola;
+  el.rockolaExport.disabled = !rockola;
+  el.rockolaAddSegment.disabled = !rockola;
+  el.rockolaAddCue.disabled = !rockola;
+  document.querySelector<HTMLElement>(".inspector")?.removeAttribute("inert");
+  syncModeControls();
+  el.cancel.classList.add("hidden");
+}
+
 function endScreenFadeAt(tMs: number): number {
   const params = project?.params;
   if (!project || !params?.end_screen_audio_fade) return 1;
@@ -3754,26 +3828,29 @@ function currentParams(override?: { format?: string; template?: string | null })
     artwork_h_focus_y: vertical ? (stored?.artwork_h_focus_y ?? null) : fy,
     artwork_h_zoom: vertical ? (stored?.artwork_h_zoom ?? null) : fz,
     end_screen_enabled: el.pEndEnabled.checked,
-    end_screen_duration: Number(el.pEndDuration.value) || 6,
+    end_screen_duration: boundedNumber(el.pEndDuration, 2, 20, 6),
     tiktok_end_screen_enabled: el.pEndTiktok.checked,
-    tiktok_end_screen_duration: Number(el.pEndTiktokDuration.value) || 6,
+    tiktok_end_screen_duration: boundedNumber(el.pEndTiktokDuration, 2, 20, 6),
     end_screen_show_subscribe_video: el.pEndSubscribe.checked,
     end_screen_message: el.pEndMessage.value.trim(),
     end_screen_cta: el.pEndCta.value.trim(),
     end_screen_show_logo: el.pEndLogo.checked,
     end_screen_show_message: el.pEndShowMessage.checked,
     end_screen_show_cta: el.pEndShowCta.checked,
-    end_screen_show_zones: el.pEndZones.checked,
+    // Campos retirados de la UI: se conservan los del proyecto para no
+    // perderlos al guardar un sidecar viejo.
+    end_screen_show_zones: stored?.end_screen_show_zones ?? true,
     end_screen_audio_fade: el.pEndFade.checked,
     end_screen_transition: el.pEndTransition.value,
     end_screen_bg: el.pEndBg.value,
     end_screen_text: el.pEndText.value,
     end_screen_accent: el.pEndAccent.value,
-    end_screen_video_label: el.pEndVideoLabel.value.trim(),
-    end_screen_playlist_label: el.pEndPlaylistLabel.value.trim(),
+    end_screen_video_label: stored?.end_screen_video_label ?? "Video recomendado",
+    end_screen_playlist_label:
+      stored?.end_screen_playlist_label ?? "Lista de reproducción",
     family_profiles: familyProfiles,
-    clip_from: vertical ? Number(el.from.value) : 0,
-    clip_to: vertical ? Number(el.to.value) : null,
+    clip_from: vertical ? clipInputs(format).fromS : 0,
+    clip_to: vertical ? clipInputs(format).toS : null,
   };
 }
 
@@ -4024,7 +4101,16 @@ function renderCloseGapsPreview(plan: GapPlan) {
 
 async function openCloseGapsPreview() {
   if (!project) return;
-  if (linesSyncPending) await flushLinesSync();
+  if (linesSyncPending) {
+    const ok = await flushLinesSync();
+    if (!ok) {
+      setLyricsStatus(
+        "Espera a que termine de leerse la letra y vuelve a intentar.",
+        "info",
+      );
+      return;
+    }
+  }
   try {
     const plan = await invoke<GapPlan>("plan_close_gaps", {
       lines: editorLines.map((line) => ({ ...line })),
@@ -4471,6 +4557,7 @@ function applyLyricsState(state: LyricsState, resetText = true) {
   }
   linesSyncPending = false;
   linesSyncToken += 1;
+  lyricsRevision += 1;
   editorLines = state.lines.map((line) => ({
     ...line,
     start_ms: line.start_ms !== null && line.start_ms >= 0 ? line.start_ms : null,
@@ -4486,10 +4573,7 @@ function applyLyricsState(state: LyricsState, resetText = true) {
     project.has_lyrics = state.verses > 0;
     project.synced = state.synced;
     project.stanzas = state.stanzas;
-    project.first_line = state.first_line;
     project.lyrics_source = state.source;
-    project.has_tag_lyrics = state.has_tag;
-    project.has_manual_lyrics = state.has_manual;
   }
   updateExportEnabled();
   renderEditorLines();
@@ -4504,6 +4588,7 @@ function needsLyricsSave(): boolean {
 function markLyricsDirty() {
   if (!project) return;
   lyricsDirty = true;
+  lyricsRevision += 1;
   el.lyricsEditStatus.textContent = "Cambios sin guardar.";
 }
 
@@ -4513,33 +4598,33 @@ async function saveLyricsNow(): Promise<void> {
   if (!current) return;
   // Si el texto aún no se pudo convertir, no se guardan líneas viejas.
   if (linesSyncPending) return;
-  lyricsDirty = false;
+  const revision = lyricsRevision;
   const snapshot = editorLines.map((line) => ({ ...line }));
   const task = lyricsSaveChain.then(async () => {
     try {
       const state = await invoke<LyricsState>("apply_manual_lyrics", {
         lines: snapshot,
       });
+      const sameRevision = lyricsRevision === revision && !linesSyncPending;
       editorSource = state.source;
       editorHasTag = state.has_tag;
       editorHasManual = state.has_manual;
       current.has_lyrics = state.verses > 0;
       current.synced = state.synced;
       current.stanzas = state.stanzas;
-      current.first_line = state.first_line;
       current.lyrics_source = state.source;
-      current.has_tag_lyrics = state.has_tag;
-      current.has_manual_lyrics = state.has_manual;
       // Si se vació la letra manual, el backend cae a la del tag: mostrarla.
       if (
+        sameRevision &&
         !snapshot.some(isContentLine) &&
         state.lines.length > 0
       ) {
         editorLines = state.lines.map((line) => ({
-    ...line,
-    start_ms: line.start_ms !== null && line.start_ms >= 0 ? line.start_ms : null,
-    end_ms: line.end_ms !== null && line.end_ms >= 0 ? line.end_ms : null,
-  }));
+          ...line,
+          start_ms:
+            line.start_ms !== null && line.start_ms >= 0 ? line.start_ms : null,
+          end_ms: line.end_ms !== null && line.end_ms >= 0 ? line.end_ms : null,
+        }));
         editorCurrent = firstPendingIndex();
         el.lyricsTextarea.value = plainTextFromLines(editorLines);
         renderEditorLines();
@@ -4547,8 +4632,21 @@ async function saveLyricsNow(): Promise<void> {
       updateLyricsAvailability();
       updateExportEnabled();
       await requestFrame(Number(el.scrub.value), true);
-      el.lyricsEditStatus.textContent = "Guardado.";
-      setLyricsStatus("Letra guardada.", "ok");
+      const stillSame = lyricsRevision === revision && !linesSyncPending;
+      if (stillSame) {
+        lyricsDirty = false;
+        el.lyricsEditStatus.textContent = "Guardado.";
+        setLyricsStatus("Letra guardada.", "ok");
+      } else {
+        // Hubo ediciones durante el guardado: quedan pendientes y no se pisa
+        // el aviso de cambios sin guardar.
+        lyricsDirty = true;
+        el.lyricsEditStatus.textContent = "Cambios sin guardar.";
+        setLyricsStatus(
+          "Letra guardada; hay cambios más recientes sin guardar.",
+          "info",
+        );
+      }
     } catch (e) {
       lyricsDirty = true;
       el.lyricsEditStatus.textContent = "Sin guardar.";
@@ -4624,22 +4722,29 @@ async function applyTextToLines(opts: {
 }
 
 /** Vuelca ya mismo el texto pendiente, sin pasar por el temporizador. */
-async function flushLinesSync() {
+async function flushLinesSync(): Promise<boolean> {
   if (linesSyncTimer !== null) {
     window.clearTimeout(linesSyncTimer);
     linesSyncTimer = null;
   }
+  let ok = true;
   try {
     await applyTextToLines({ rewriteTextarea: false, keepCurrent: true });
   } catch (e) {
+    ok = false;
     setLyricsStatus(`No se pudieron leer las líneas: ${e}`, "error");
   }
   // Si el texto cambió durante la lectura, queda pendiente: se reintenta.
-  if (linesSyncPending) scheduleLinesSync();
+  if (linesSyncPending) {
+    scheduleLinesSync();
+    return false;
+  }
+  return ok;
 }
 
 function scheduleLinesSync() {
   linesSyncPending = true;
+  lyricsRevision += 1;
   if (linesSyncTimer !== null) window.clearTimeout(linesSyncTimer);
   // Un vaciado puede ser el paso previo a pegar otra letra: se espera algo
   // más para no borrar el panel derecho a mitad del reemplazo.
@@ -4661,6 +4766,7 @@ async function autoSyncLines() {
     if (result.lines === 0) {
       // No se guarda solo: el usuario puede estar reemplazando la letra.
       lyricsDirty = true;
+      lyricsRevision += 1;
       el.lyricsEditStatus.textContent = "Cambios sin guardar.";
       setLyricsStatus(
         "La letra está vacía. Pulsa «Guardar» para confirmarlo.",
@@ -4685,7 +4791,13 @@ async function prepareLyrics() {
       rewriteTextarea: true,
       keepCurrent: false,
     });
-    if (!result) return;
+    if (!result) {
+      setLyricsStatus(
+        "El texto cambió durante la lectura; vuelve a pulsar «Preparar líneas».",
+        "info",
+      );
+      return;
+    }
     setLyricsStatus(`${result.lines} líneas, ${result.timed} con tiempo.`, "ok");
     markLyricsDirty();
   } catch (e) {
@@ -4870,17 +4982,23 @@ el.lyricsToAudio.addEventListener("click", async () => {
   if (needsLyricsSave()) await saveLyricsNow();
   if (needsLyricsSave()) return;
 
-  const confirmed = await confirmDialog(
-    "Se escribirán la letra y los tiempos en los metadatos del archivo de audio. " +
-      "Antes se guardará una copia de respaldo junto al archivo. " +
-      "Si el formato no admite estos campos, no se modificará.",
-    {
-      title: "Guardar letra en el audio",
-      kind: "warning",
-      okLabel: "Escribir en el audio",
-      cancelLabel: "Cancelar",
-    },
-  );
+  let confirmed = false;
+  try {
+    confirmed = await confirmDialog(
+      "Se escribirán la letra y los tiempos en los metadatos del archivo de audio. " +
+        "Antes se guardará una copia de respaldo junto al archivo. " +
+        "Si el formato no admite estos campos, no se modificará.",
+      {
+        title: "Guardar letra en el audio",
+        kind: "warning",
+        okLabel: "Escribir en el audio",
+        cancelLabel: "Cancelar",
+      },
+    );
+  } catch (e) {
+    setLyricsStatus(`No se pudo pedir confirmación: ${e}`, "error");
+    return;
+  }
   if (!confirmed) return;
 
   const position = Number(el.scrub.value);
@@ -4968,19 +5086,25 @@ el.lyricsRestoreBackup.addEventListener("click", async () => {
 
 el.lyricsClearTimes.addEventListener("click", async () => {
   if (!project) return;
-  const confirmed = await confirmDialog(
-    "Se quitarán todos los tiempos de la letra activa. " +
-      "Si el audio tiene marcas de tiempo en sus tags, también se borrarán. " +
-      "El texto, los separadores y el resto de los metadatos no se modifican. " +
-      "La copia de letra que no esté activa no se toca. " +
-      "Si se modifica el audio, antes se guardará una copia de respaldo junto al archivo.",
-    {
-      title: "Borrar tiempos de la letra",
-      kind: "warning",
-      okLabel: "Borrar tiempos",
-      cancelLabel: "Cancelar",
-    },
-  );
+  let confirmed = false;
+  try {
+    confirmed = await confirmDialog(
+      "Se quitarán todos los tiempos de la letra activa. " +
+        "Si el audio tiene marcas de tiempo en sus tags, también se borrarán. " +
+        "El texto, los separadores y el resto de los metadatos no se modifican. " +
+        "La copia de letra que no esté activa no se toca. " +
+        "Si se modifica el audio, antes se guardará una copia de respaldo junto al archivo.",
+      {
+        title: "Borrar tiempos de la letra",
+        kind: "warning",
+        okLabel: "Borrar tiempos",
+        cancelLabel: "Cancelar",
+      },
+    );
+  } catch (e) {
+    setLyricsStatus(`No se pudo pedir confirmación: ${e}`, "error");
+    return;
+  }
   if (!confirmed) return;
 
   // «Borrar tiempos» actúa sobre la letra activa. Si hay texto o marcas sin
@@ -5004,7 +5128,7 @@ el.lyricsClearTimes.addEventListener("click", async () => {
     if (await reloadAudioSource(position)) {
       await requestFrame(position, true);
       const message =
-        (result.audio_cleared
+        (result.audio_changed
           ? `Tiempos borrados de la letra y del audio. Respaldo: ${result.backup}.`
           : "Tiempos de la letra borrados. El audio no tenía tiempos.") + warningNote;
       const kind = result.warnings.length > 0 ? "info" : "ok";
@@ -5211,8 +5335,7 @@ el.reset.addEventListener("click", async () => {
     project.fps = result.fps;
     project.format_profiles = result.format_profiles;
     project.wordmark = result.wordmark;
-    project.has_cover = result.has_cover;
-    project.has_audio_cover = result.has_cover;
+    project.has_audio_cover = result.has_audio_cover;
     project.has_badge = result.has_badge;
 
     fillMeta(result.meta);
@@ -5221,7 +5344,7 @@ el.reset.addEventListener("click", async () => {
     if (adjustingLogo) {
       adjustingLogo = false;
       logoHandle?.classList.add("hidden");
-      if (logoBtn) logoBtn.textContent = "Ajustar logo…";
+      if (logoBtn) logoBtn.textContent = "Ajustar logotipo…";
     }
 
     await requestFrame(Number(el.scrub.value), true);

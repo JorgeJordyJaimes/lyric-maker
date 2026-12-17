@@ -219,15 +219,19 @@ export type LyricsState = {
   verses: number;
   synced: number;
   stanzas: number;
-  first_line: string | null;
 };
-export type ApplyResult = { wordmark: RegionBox; warnings: string[] };
+export type ApplyResult = {
+  wordmark: RegionBox;
+  warnings: string[];
+  params: Params;
+  format_profiles: FormatProfiles;
+};
 export type ResetResult = {
   meta: Meta;
   params: Params;
   fps: number;
   format_profiles: FormatProfiles;
-  has_cover: boolean;
+  has_audio_cover: boolean;
   has_badge: boolean;
   wordmark: RegionBox;
   warnings: string[];
@@ -235,7 +239,7 @@ export type ResetResult = {
 export type TagSaveResult = {
   state: LyricsState;
   backup: string;
-  audio_cleared: boolean;
+  audio_changed: boolean;
   warnings: string[];
 };
 
@@ -244,21 +248,16 @@ export type ProjectView = {
   title: string | null;
   duration_ms: number;
   has_lyrics: boolean;
-  has_cover: boolean;
   has_audio_cover: boolean;
   has_badge: boolean;
   verses: number;
   synced: number;
   stanzas: number;
-  first_line: string | null;
   meta: Meta;
   params: Params;
   fps: number;
   format_profiles: FormatProfiles;
-  audio_bpm: number | null;
   lyrics_source: "tag" | "manual";
-  has_tag_lyrics: boolean;
-  has_manual_lyrics: boolean;
   marks_ms: number[];
   wordmark: { x: number; y: number; w: number; h: number };
   sidecar_warning: string | null;

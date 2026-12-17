@@ -216,15 +216,6 @@ body {
   background: var(--err-soft);
   border: 1px solid var(--err);
   color: var(--danger-text);
-}
-
-.banner code {
-  background: rgba(0, 0, 0, 0.35);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-
-.banner {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -432,10 +423,6 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
-input[type="range"]:hover::-webkit-slider-thumb {
-  background: #ffffff;
-}
-
 input[type="range"]:focus-visible {
   outline: none;
 }
@@ -556,14 +543,6 @@ input[type="range"]:disabled {
   box-shadow: var(--shadow-panel);
   min-height: 0;
   overflow: hidden;
-}
-
-.inspector h2 {
-  margin: 6px 0 0;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--muted);
 }
 
 /* Pestañas segmentadas: pastilla única con la activa en ámbar. */
@@ -812,7 +791,6 @@ input[type="range"]:disabled {
 #lyric-type-controls,
 #backdrop-controls,
 #editorial-controls,
-#end-youtube-fields,
 #end-tiktok-fields {
   display: flex;
   flex-direction: column;
@@ -1441,7 +1419,6 @@ button.icon:hover {
 }
 
 .lyric-row.blank {
-  grid-template-columns: 126px minmax(0, 1fr) auto;
   color: var(--muted);
   font-size: 11px;
 }

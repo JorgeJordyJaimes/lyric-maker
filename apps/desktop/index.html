@@ -187,8 +187,8 @@
                 Mostrar imagen del disco
               </label>
               <label>Tamaño <input id="p-editorial-cover-scale" type="range" min="0.6" max="1.4" step="0.05" value="1" /></label>
-              <label>Posición horizontal <input id="p-editorial-cover-x" type="range" min="0" max="1" step="0.01" value="0.4375" /></label>
-              <label>Posición vertical <input id="p-editorial-cover-y" type="range" min="0" max="1" step="0.01" value="0.2475" /></label>
+              <label>Posición horizontal <input id="p-editorial-cover-x" type="range" min="0" max="1" step="0.0001" value="0.4375" /></label>
+              <label>Posición vertical <input id="p-editorial-cover-y" type="range" min="0" max="1" step="0.0001" value="0.2475" /></label>
               <p id="badge-status" class="muted">Se usa la portada del audio.</p>
               <div class="row">
                 <button id="pick-badge" class="secondary">Elegir imagen…</button>
@@ -256,7 +256,7 @@
               <label>Posición horizontal del grupo <input id="p-meta-group-x" type="range" min="-0.5" max="0.5" step="0.01" value="0" /></label>
               <label>Posición vertical del grupo <input id="p-meta-group-y" type="range" min="-0.5" max="0.5" step="0.01" value="0" /></label>
               <label>Tamaño del grupo <input id="p-meta-group-scale" type="range" min="0.8" max="2" step="0.01" value="1" /></label>
-              <button id="meta-adjust-reset" class="secondary wide">Restablecer color y posición de los metadatos</button>
+              <button id="meta-adjust-reset" class="secondary wide">Restablecer color, posición y tamaño de los metadatos</button>
             </div>
           </div>
         </details>
@@ -366,7 +366,7 @@
           <summary>Letra</summary>
           <div class="panel-body">
             <label>
-              <span id="font-label">Tipografía de la letra</span>
+              <span>Tipografía de la letra</span>
               <select id="p-font">
                 <option value="lilita_one">Lilita One — cartel con fuerza</option>
               </select>
@@ -491,14 +491,6 @@
               <input id="p-end-show-cta" type="checkbox" checked />
               Llamada a la acción
             </label>
-            <div id="end-youtube-fields">
-              <label class="inline">
-                <input id="p-end-zones" type="checkbox" checked />
-                Zonas para YouTube
-              </label>
-              <label>Zona de video <input id="p-end-video-label" /></label>
-              <label>Zona de lista <input id="p-end-playlist-label" /></label>
-            </div>
             <div id="end-tiktok-fields" class="hidden">
               <span class="field-label">Cierre de TikTok</span>
               <label class="inline">

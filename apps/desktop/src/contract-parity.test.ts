@@ -80,6 +80,8 @@ describe("paridad de Params Rust↔TS", () => {
     // - artwork_path/artwork_none/badge_path/editorial_logo_path: rutas que
     //   viven en el backend; la UI solo muestra su estado (syncArtworkUi,
     //   syncBadgeUi, syncLogoUi), nunca las escribe en un control.
+    // - end_screen_show_zones/video_label/playlist_label: campos retirados de
+    //   la UI; se conservan en el contrato y en el proyecto sin control propio.
     const exceptions = new Set([
       "lyric_line_height",
       "lyric_gap",
@@ -94,6 +96,9 @@ describe("paridad de Params Rust↔TS", () => {
       "artwork_none",
       "badge_path",
       "editorial_logo_path",
+      "end_screen_show_zones",
+      "end_screen_video_label",
+      "end_screen_playlist_label",
     ]);
     const region = sliceBetween(mainTs, "function fillParams", "function syncEndScreenUi");
     const readFields = new Set(captureAll(region, /params\.(\w+)/g));

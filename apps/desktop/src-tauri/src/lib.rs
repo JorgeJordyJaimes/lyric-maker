@@ -27,7 +27,6 @@ struct LyricsState {
     verses: usize,
     synced: usize,
     stanzas: usize,
-    first_line: Option<String>,
 }
 
 /// Lo que la UI recibe al abrir una canción.
@@ -37,8 +36,6 @@ struct ProjectView {
     title: Option<String>,
     duration_ms: i64,
     has_lyrics: bool,
-    /// Hay una portada disponible (elegida a mano o embebida).
-    has_cover: bool,
     /// El audio trae una portada embebida, aunque el proyecto la oculte.
     has_audio_cover: bool,
     /// Hay una imagen de disco disponible para la familia Editorial.
@@ -46,17 +43,13 @@ struct ProjectView {
     verses: usize,
     synced: usize,
     stanzas: usize,
-    first_line: Option<String>,
     meta: Meta,
     params: Params,
     fps: u32,
     /// Composición y salida de cada formato.
     format_profiles: FormatProfiles,
-    audio_bpm: Option<u32>,
     /// Fuente de la letra activa: `tag` o `manual`.
     lyrics_source: String,
-    has_tag_lyrics: bool,
-    has_manual_lyrics: bool,
     /// Marcas de tiempo de los versos, para dibujar el timeline.
     marks_ms: Vec<i64>,
     /// Región del logo en la plantilla, en coordenadas 0–1, para poder moverla.
@@ -74,20 +67,23 @@ struct RegionBox {
     h: f32,
 }
 
-/// Resultado de aplicar parámetros: región del logo y avisos no fatales.
+/// Resultado de aplicar parámetros: región del logo, avisos no fatales y los
+/// valores ya normalizados que quedaron en la sesión.
 #[derive(Serialize)]
 struct ApplyResult {
     wordmark: RegionBox,
     warnings: Vec<String>,
+    params: Params,
+    format_profiles: FormatProfiles,
 }
 
-/// Resultado de escribir la letra en los tags del audio.
+/// Resultado de escribir o limpiar los tags del audio.
 #[derive(Serialize)]
 struct TagSaveResult {
     state: LyricsState,
     backup: String,
-    /// El archivo de audio tenía tiempos y se limpiaron.
-    audio_cleared: bool,
+    /// El archivo de audio se modificó en esta operación.
+    audio_changed: bool,
     /// El audio se actualizó, pero algo posterior (vista previa o sidecar) falló.
     warnings: Vec<String>,
 }
@@ -100,8 +96,8 @@ struct ResetResult {
     fps: u32,
     /// Instantáneas de composición y salida por formato.
     format_profiles: FormatProfiles,
-    /// Si tras el reinicio hay una portada disponible (la del audio).
-    has_cover: bool,
+    /// Si tras el reinicio hay una portada del audio disponible.
+    has_audio_cover: bool,
     has_badge: bool,
     wordmark: RegionBox,
     warnings: Vec<String>,
@@ -300,6 +296,9 @@ const MAX_ROCKOLA_BYTES: u64 = 16 * 1024 * 1024;
 /// Tamaño máximo de una imagen elegida que se lee entera a memoria.
 const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
+/// Tamaño máximo de un archivo LRC que se importa.
+const MAX_LRC_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Lee un archivo de texto con cota de tamaño y mensaje legible.
 fn read_text_bounded(path: &std::path::Path, max_bytes: u64, what: &str) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|e| format!("no se pudo abrir {what}: {e}"))?;
@@ -310,6 +309,48 @@ fn read_text_bounded(path: &std::path::Path, max_bytes: u64, what: &str) -> Resu
         ));
     }
     std::fs::read_to_string(path).map_err(|e| format!("no se pudo leer {what}: {e}"))
+}
+
+fn normalize_output_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name()?;
+    std::fs::canonicalize(parent).ok().map(|dir| dir.join(name))
+}
+
+fn same_output_path(a: &std::path::Path, b: &std::path::Path) -> bool {
+    let (Some(a), Some(b)) = (normalize_output_path(a), normalize_output_path(b)) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        a.to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
+/// Rechaza destinos que pisarían el audio, su proyecto o su respaldo.
+fn ensure_safe_session_output(
+    out: &std::path::Path,
+    audio: &std::path::Path,
+) -> Result<(), String> {
+    let sidecar = project_path(audio.to_string_lossy().as_ref());
+    let backup = std::path::PathBuf::from(format!("{}.kumbia-bak", audio.display()));
+    if same_output_path(out, audio)
+        || same_output_path(out, &sidecar)
+        || same_output_path(out, &backup)
+    {
+        return Err(
+            "el destino no puede coincidir con el audio, su proyecto ni su respaldo".into(),
+        );
+    }
+    Ok(())
 }
 
 fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<String>), String> {
@@ -444,28 +485,6 @@ fn has_text(value: &Option<String>) -> bool {
     value.as_deref().is_some_and(|text| !text.trim().is_empty())
 }
 
-/// Decide qué LRC se usa y devuelve su fuente efectiva.
-///
-/// La preferencia guardada manda, salvo que esa fuente ya no exista: un audio
-/// sin tag no puede quedarse apuntando a una letra vacía.
-#[cfg(test)]
-fn select_lyrics(
-    tag: &Option<String>,
-    manual: &Option<String>,
-    preferred: LyricsSource,
-) -> (LyricsSource, String) {
-    if preferred == LyricsSource::Manual && has_text(manual) {
-        return (LyricsSource::Manual, manual.clone().unwrap_or_default());
-    }
-    if has_text(tag) {
-        return (LyricsSource::Tag, tag.clone().unwrap_or_default());
-    }
-    if has_text(manual) {
-        return (LyricsSource::Manual, manual.clone().unwrap_or_default());
-    }
-    (preferred, String::new())
-}
-
 fn selected_lines_view(session: &Session) -> Vec<EditorLine> {
     with_effective_ends(session.lyrics_lines.clone(), &session.doc)
 }
@@ -495,12 +514,6 @@ fn lyrics_view(session: &Session) -> LyricsState {
             .filter(|cue| cue.is_synced())
             .count(),
         stanzas: session.doc.stanzas.len(),
-        first_line: session
-            .doc
-            .stanzas
-            .first()
-            .and_then(|stanza| stanza.first())
-            .map(|cue| cue.text.clone()),
     }
 }
 
@@ -608,8 +621,12 @@ fn parse_template(params: &Params) -> Result<Template, String> {
 ///
 /// Solo se usa al restablecer el logo: el ajuste nuevo vive en el proyecto.
 #[tauri::command]
-fn clear_wordmark(template: String) -> Result<(), String> {
-    overrides::update(|map| map.remove(&template).is_some()).map_err(|e| e.to_string())
+async fn clear_wordmark(template: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        overrides::update(|map| map.remove(&template).is_some()).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("no se pudo restablecer el logo: {e}"))?
 }
 
 /// Resolución de trabajo según el formato.
@@ -829,7 +846,6 @@ async fn open_audio(path: String, state: State<'_, AppState>) -> Result<ProjectV
             title: info.title.clone(),
             duration_ms: info.duration_ms,
             has_lyrics: has_lines(&lyrics_lines),
-            has_cover: artwork.is_some(),
             has_audio_cover: info.artwork.is_some(),
             has_badge: badge.is_some(),
             verses: doc.len(),
@@ -840,19 +856,11 @@ async fn open_audio(path: String, state: State<'_, AppState>) -> Result<ProjectV
                 .filter(|c| c.is_synced())
                 .count(),
             stanzas: doc.stanzas.len(),
-            first_line: doc
-                .stanzas
-                .first()
-                .and_then(|s| s.first())
-                .map(|c| c.text.clone()),
             meta: saved.meta.clone(),
             params: saved.params.clone(),
             fps: saved.fps,
             format_profiles: format_profiles.clone(),
-            audio_bpm: info.bpm,
             lyrics_source: lyrics_source.as_str().to_string(),
-            has_tag_lyrics: tag_lines.as_ref().is_some_and(|l| has_lines(l)),
-            has_manual_lyrics: manual_lines.as_ref().is_some_and(|l| has_lines(l)),
             marks_ms,
             wordmark: preview
                 .wordmark_box()
@@ -924,6 +932,8 @@ fn raster_response(raster: &kumbia_render::Raster) -> tauri::ipc::Response {
 /// Sesión de la rockola abierta: proyecto completo más su renderer de preview.
 struct RockolaSession {
     project: RockolaProject,
+    /// Ruta del JSON guardado (vacía mientras el proyecto es nuevo).
+    path: String,
     base_dir: std::path::PathBuf,
     preview: Renderer,
     preview_width: u32,
@@ -1180,6 +1190,7 @@ async fn load_rockola_project(
         let mut slot = lock_session(&rockola_lock)?;
         *slot = Some(RockolaSession {
             project,
+            path,
             base_dir: base,
             preview,
             preview_width: 960,
@@ -1241,6 +1252,7 @@ async fn new_rockola_project(
         let mut slot = lock_session(&rockola_lock)?;
         *slot = Some(RockolaSession {
             project,
+            path: String::new(),
             base_dir: base,
             preview,
             preview_width: 960,
@@ -1285,6 +1297,7 @@ async fn save_rockola_project(
         let view = rockola_view(&project, &path, &base, warnings);
         *slot = Some(RockolaSession {
             project,
+            path,
             base_dir: base,
             preview,
             preview_width: 960,
@@ -1365,10 +1378,10 @@ async fn export_rockola(
         return Err("ya hay una exportación en curso".into());
     }
     let _guard = ExportGuard(Arc::clone(&state.exporting));
-    let (project, base) = {
+    let (project, base, rockola_path) = {
         let slot = lock_session(&state.rockola)?;
         let s = slot.as_ref().ok_or("no hay rockola abierta")?;
-        (s.project.clone(), s.base_dir.clone())
+        (s.project.clone(), s.base_dir.clone(), s.path.clone())
     };
     let audio_path = rockola_resolve(&base, &project.audio.path);
     if !audio_path.exists() {
@@ -1376,6 +1389,15 @@ async fn export_rockola(
             "no se encontró el audio maestro: {}",
             audio_path.display()
         ));
+    }
+    ensure_safe_session_output(std::path::Path::new(&out), &audio_path)?;
+    if !rockola_path.is_empty()
+        && same_output_path(
+            std::path::Path::new(&out),
+            std::path::Path::new(&rockola_path),
+        )
+    {
+        return Err("el destino no puede ser el proyecto rockola".into());
     }
     let from_ms = (from_s * 1000.0) as i64;
     let to_ms = seconds
@@ -1664,7 +1686,7 @@ async fn set_lyrics_source(
 #[tauri::command]
 async fn read_lrc_file(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        std::fs::read_to_string(&path).map_err(|e| format!("no se pudo leer «{path}»: {e}"))
+        read_text_bounded(std::path::Path::new(&path), MAX_LRC_BYTES, "el archivo LRC")
     })
     .await
     .map_err(|e| format!("no se pudo leer el LRC: {e}"))?
@@ -1679,6 +1701,10 @@ async fn export_lrc(path: String, state: State<'_, AppState>) -> Result<(), Stri
         if session.lyrics_text.trim().is_empty() {
             return Err("no hay letra para exportar".into());
         }
+        ensure_safe_session_output(
+            std::path::Path::new(&path),
+            std::path::Path::new(&session.audio),
+        )?;
         kumbia_render::atomic_write(std::path::Path::new(&path), session.lyrics_text.as_bytes())
             .map_err(|e| format!("no se pudo escribir «{path}»: {e}"))
     })
@@ -1760,7 +1786,7 @@ async fn write_audio_tags(state: State<'_, AppState>) -> Result<TagSaveResult, S
         Ok(TagSaveResult {
             state: lyrics_view(session),
             backup: backup.display().to_string(),
-            audio_cleared: true,
+            audio_changed: true,
             warnings,
         })
     })
@@ -1870,7 +1896,7 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
             backup: backup
                 .map(|path| path.display().to_string())
                 .unwrap_or_default(),
-            audio_cleared,
+            audio_changed: audio_cleared,
             warnings,
         })
     })
@@ -1895,12 +1921,12 @@ async fn apply_params(
         let mut params = params;
         normalize_params(&mut params);
 
-        session.template = parse_template(&params)?;
-        reset_removed_lyric_params(&mut params, &session.template);
+        let template = parse_template(&params)?;
+        reset_removed_lyric_params(&mut params, &template);
 
         // La portada activa puede ser la elegida a mano o la del audio. Se
-        // resuelve antes de reconstruir el compositor y se guarda en la sesión
-        // para que el export use exactamente la misma imagen que el preview.
+        // resuelve antes de reconstruir el compositor para que el export use
+        // exactamente la misma imagen que el preview.
         let (artwork, artwork_warning) = resolve_song_artwork(
             params.artwork_path.as_deref(),
             session.info.artwork.as_deref(),
@@ -1909,7 +1935,6 @@ async fn apply_params(
         if artwork_warning.is_some() {
             params.artwork_path = None;
         }
-        session.artwork = artwork;
 
         // La insignia del disco se resuelve aparte: si no hay imagen propia,
         // usa la portada embebida; si tampoco hay, la familia no dibuja disco.
@@ -1920,36 +1945,31 @@ async fn apply_params(
         if badge_warning.is_some() {
             params.badge_path = None;
         }
-        session.badge = badge;
         let (logo, logo_warning) = resolve_editorial_logo(params.editorial_logo_path.as_deref());
         if logo_warning.is_some() {
             params.editorial_logo_path = None;
         }
-        session.logo = logo;
 
-        session.preview = build_preview(
+        let preview = build_preview(
             &session.doc,
-            &session.template,
+            &template,
             &session.info,
-            session.artwork.as_deref(),
-            session.badge.as_deref(),
-            session.logo.as_deref(),
+            artwork.as_deref(),
+            badge.as_deref(),
+            logo.as_deref(),
             &session.peaks,
             &params,
             &meta,
             session.preview_width,
         )?;
-        session.preview_alt = None;
 
         // El fps llega por IPC y del sidecar: solo se aceptan los valores que
         // la ventana ofrece; cualquier otro vuelve al de fábrica.
         let fps = normalize_fps(fps);
         let format_profiles = ensure_format_profiles(&params, fps, format_profiles);
-        session.params = params.clone();
-        session.meta = meta.clone();
-        session.fps = fps;
-        session.format_profiles = format_profiles.clone();
 
+        // Persistir antes de tocar la sesión: si el disco falla, la ventana
+        // sigue con el estado anterior.
         write_project(
             &session.audio,
             &meta,
@@ -1964,21 +1984,16 @@ async fn apply_params(
         // La ventana necesita el rectángulo real del logo para colocar el
         // recuadro: si cambia el formato, la plantilla o la escala, no puede
         // seguir usando el rectángulo del diseño anterior.
-        let wordmark = session
-            .preview
+        let wordmark = preview
             .wordmark_box()
             .map(|(x, y, w, h)| RegionBox { x, y, w, h })
             .or_else(|| {
-                session
-                    .template
-                    .region("wordmark")
-                    .copied()
-                    .map(|r| RegionBox {
-                        x: r.x,
-                        y: r.y,
-                        w: r.w,
-                        h: r.h,
-                    })
+                template.region("wordmark").copied().map(|r| RegionBox {
+                    x: r.x,
+                    y: r.y,
+                    w: r.w,
+                    h: r.h,
+                })
             })
             .unwrap_or(RegionBox {
                 x: 0.0,
@@ -1987,23 +2002,38 @@ async fn apply_params(
                 h: 0.0,
             });
 
+        session.template = template;
+        session.artwork = artwork;
+        session.badge = badge;
+        session.logo = logo;
+        session.preview = preview;
+        session.preview_alt = None;
+        session.params = params.clone();
+        session.meta = meta;
+        session.fps = fps;
+        session.format_profiles = format_profiles.clone();
+
         let warnings = artwork_warning
             .into_iter()
             .chain(badge_warning)
             .chain(logo_warning)
             .collect();
-        Ok(ApplyResult { wordmark, warnings })
+        Ok(ApplyResult {
+            wordmark,
+            warnings,
+            params,
+            format_profiles,
+        })
     })
     .await
     .map_err(|e| format!("no se pudieron aplicar los parámetros: {e}"))?
 }
 
-/// Vuelve la canción abierta a los valores por defecto de su plantilla.
+/// Vuelve la canción abierta a los valores de fábrica de su plantilla.
 ///
 /// Conserva canción, letra, formato y diseño; reinicia estilos, ficha, portada,
 /// encuadre, fps y la posición manual del logo de esa plantilla. Los metadatos
 /// vuelven a los tags del audio.
-/// Reinicia la sesión abierta a los valores de fábrica de su plantilla.
 fn reset_session_project(session: &mut Session) -> Result<ResetResult, String> {
     let format = session.params.format.clone();
     let params = default_params_for(&session.template, &format);
@@ -2052,7 +2082,7 @@ fn reset_session_project(session: &mut Session) -> Result<ResetResult, String> {
         params,
         fps,
         format_profiles,
-        has_cover: session.artwork.is_some(),
+        has_audio_cover: session.artwork.is_some(),
         has_badge: session.badge.is_some(),
         wordmark: session
             .preview
@@ -2183,6 +2213,8 @@ async fn export_clip(
             s.peaks.clone(),
         )
     };
+
+    ensure_safe_session_output(std::path::Path::new(&out), std::path::Path::new(&audio))?;
 
     // Las elecciones del usuario pisan los valores por defecto del manifiesto.
     // El preview usa el mismo helper, así que ambos resuelven igual.
@@ -2318,8 +2350,8 @@ async fn list_fonts() -> Result<kumbia_render::FontCatalog, String> {
 }
 
 #[tauri::command]
-fn system_check() -> SystemReport {
-    match ffmpeg_version(&kumbia_render::ffmpeg_binary()) {
+async fn system_check() -> SystemReport {
+    tauri::async_runtime::spawn_blocking(|| match ffmpeg_version(&kumbia_render::ffmpeg_binary()) {
         Some(version) => SystemReport {
             ffmpeg: true,
             version: Some(version),
@@ -2328,7 +2360,12 @@ fn system_check() -> SystemReport {
             ffmpeg: false,
             version: None,
         },
-    }
+    })
+    .await
+    .unwrap_or(SystemReport {
+        ffmpeg: false,
+        version: None,
+    })
 }
 
 /// Versión y URL fijas del FFmpeg que descarga la app.
@@ -2414,7 +2451,7 @@ fn install_ffmpeg_blocking(app: &tauri::AppHandle) -> Result<SystemReport, Strin
         .arg("-Sha256")
         .arg(FFMPEG_SHA256)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("no se pudo iniciar PowerShell: {e}"))?;
 
@@ -2422,36 +2459,66 @@ fn install_ffmpeg_blocking(app: &tauri::AppHandle) -> Result<SystemReport, Strin
         .stdout
         .take()
         .ok_or("PowerShell no expuso su salida")?;
+    let stderr_reader = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            let _ = stderr.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let mut reader = BufReader::new(stdout);
+    let mut buffer = Vec::new();
     let mut percent = 0u8;
     let mut phase = String::from("downloading");
     let mut error: Option<String> = None;
-    for line in BufReader::new(stdout).lines() {
-        let line = line.map_err(|e| format!("no se pudo leer la descarga: {e}"))?;
-        if let Some(value) = line.strip_prefix("PROGRESS ") {
-            percent = value.trim().parse::<u8>().unwrap_or(percent).min(100);
-            let message = if phase == "downloading" {
-                "Descargando FFmpeg…"
-            } else {
-                "Preparando FFmpeg…"
-            };
-            emit_ffmpeg_progress(app, &phase, percent, message);
-        } else if let Some(message) = line.strip_prefix("PHASE ") {
-            phase = match message {
-                "Verificando descarga" => "verifying",
-                "Extrayendo FFmpeg" => "extracting",
-                "Comprobando FFmpeg" => "checking",
-                _ => "downloading",
+    loop {
+        buffer.clear();
+        match reader.read_until(b'\n', &mut buffer) {
+            Ok(0) => break,
+            Ok(_) => {
+                // Tolerante a bytes no UTF-8: PowerShell puede emitir el
+                // mensaje en la codepage local.
+                let raw = String::from_utf8_lossy(&buffer);
+                let line = raw.trim_end_matches(['\r', '\n']);
+                if let Some(value) = line.strip_prefix("PROGRESS ") {
+                    percent = value.trim().parse::<u8>().unwrap_or(percent).min(100);
+                    let message = if phase == "downloading" {
+                        "Descargando FFmpeg…"
+                    } else {
+                        "Preparando FFmpeg…"
+                    };
+                    emit_ffmpeg_progress(app, &phase, percent, message);
+                } else if let Some(message) = line.strip_prefix("PHASE ") {
+                    phase = match message {
+                        "Verificando descarga" => "verifying",
+                        "Extrayendo FFmpeg" => "extracting",
+                        "Comprobando FFmpeg" => "checking",
+                        _ => "downloading",
+                    }
+                    .to_string();
+                    emit_ffmpeg_progress(app, &phase, percent, message);
+                } else if let Some(message) = line.strip_prefix("ERROR ") {
+                    error = Some(message.to_string());
+                }
             }
-            .to_string();
-            emit_ffmpeg_progress(app, &phase, percent, message);
-        } else if let Some(message) = line.strip_prefix("ERROR ") {
-            error = Some(message.to_string());
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(handle) = stderr_reader {
+                    let _ = handle.join();
+                }
+                return Err(format!("no se pudo leer la descarga: {e}"));
+            }
         }
     }
 
     let status = child
         .wait()
         .map_err(|e| format!("no se pudo esperar a PowerShell: {e}"))?;
+    let stderr_text = stderr_reader
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
     if status.success() {
         if let Some(version) = ffmpeg_version(&destination) {
             emit_ffmpeg_progress(app, "ready", 100, "FFmpeg instalado.");
@@ -2461,7 +2528,15 @@ fn install_ffmpeg_blocking(app: &tauri::AppHandle) -> Result<SystemReport, Strin
             });
         }
     }
-    Err(error.unwrap_or_else(|| "No se pudo instalar FFmpeg.".to_string()))
+    if let Some(error) = error {
+        return Err(error);
+    }
+    let detail = stderr_text.trim();
+    Err(if detail.is_empty() {
+        "No se pudo instalar FFmpeg.".to_string()
+    } else {
+        format!("No se pudo instalar FFmpeg: {detail}")
+    })
 }
 
 /// Descarga FFmpeg a los datos del usuario. La usa tanto el aviso de arranque
@@ -3467,29 +3542,29 @@ mod tests {
 
     #[test]
     fn la_fuente_de_letra_cae_a_la_que_existe() {
-        let tag_text = "[00:01.00] Del tag\n".to_string();
-        let manual_text = "[00:02.00] Manual\n".to_string();
-        let tag = Some(tag_text.clone());
-        let manual = Some(manual_text.clone());
+        let tag_lines = vec![text_line("Del tag", Some(1_000), Some(2_000))];
+        let manual_lines = vec![text_line("Manual", Some(2_000), Some(3_000))];
+        let tag = Some(tag_lines.clone());
+        let manual = Some(manual_lines.clone());
         assert_eq!(
-            select_lyrics(&tag, &manual, LyricsSource::Manual),
-            (LyricsSource::Manual, manual_text.clone())
+            select_lines(&tag, &manual, LyricsSource::Manual),
+            (LyricsSource::Manual, manual_lines.clone())
         );
         assert_eq!(
-            select_lyrics(&tag, &manual, LyricsSource::Tag),
-            (LyricsSource::Tag, tag_text.clone())
+            select_lines(&tag, &manual, LyricsSource::Tag),
+            (LyricsSource::Tag, tag_lines.clone())
         );
         assert_eq!(
-            select_lyrics(&None, &manual, LyricsSource::Tag),
-            (LyricsSource::Manual, manual_text)
+            select_lines(&None, &manual, LyricsSource::Tag),
+            (LyricsSource::Manual, manual_lines.clone())
         );
         assert_eq!(
-            select_lyrics(&tag, &None, LyricsSource::Manual),
-            (LyricsSource::Tag, tag_text)
+            select_lines(&tag, &None, LyricsSource::Manual),
+            (LyricsSource::Tag, tag_lines)
         );
         assert_eq!(
-            select_lyrics(&None, &None, LyricsSource::Manual),
-            (LyricsSource::Manual, String::new())
+            select_lines(&None, &None, LyricsSource::Manual),
+            (LyricsSource::Manual, Vec::new())
         );
     }
 
@@ -4424,6 +4499,43 @@ mod tests {
         assert!(FFMPEG_SHA256.chars().all(|c| c.is_ascii_hexdigit()));
         assert!(FFMPEG_INSTALL_SCRIPT.contains("Get-FileHash"));
         assert!(FFMPEG_INSTALL_SCRIPT.contains("bin/ffmpeg\\.exe"));
+        // El hook del instalador debe usar exactamente la misma URL y hash.
+        let hook = include_str!("../installer-hooks.nsh");
+        assert!(
+            hook.contains(FFMPEG_URL),
+            "el hook NSIS debe usar la URL fijada"
+        );
+        assert!(
+            hook.contains(FFMPEG_SHA256),
+            "el hook NSIS debe usar el mismo SHA-256"
+        );
+    }
+
+    #[test]
+    fn exportar_no_pisa_el_audio_su_sidecar_ni_su_respaldo() {
+        let dir = std::env::temp_dir();
+        let audio = dir.join(format!("kumbia-export-safe-{}.mp3", std::process::id()));
+        let video = dir.join(format!("kumbia-export-safe-{}.mp4", std::process::id()));
+        assert!(
+            ensure_safe_session_output(&audio, &audio).is_err(),
+            "el audio está protegido"
+        );
+        assert!(
+            ensure_safe_session_output(&project_path(audio.to_str().unwrap()), &audio).is_err(),
+            "el sidecar está protegido"
+        );
+        assert!(
+            ensure_safe_session_output(
+                &std::path::PathBuf::from(format!("{}.kumbia-bak", audio.display())),
+                &audio
+            )
+            .is_err(),
+            "el respaldo está protegido"
+        );
+        assert!(
+            ensure_safe_session_output(&video, &audio).is_ok(),
+            "un video hermano es un destino válido"
+        );
     }
 
     #[test]

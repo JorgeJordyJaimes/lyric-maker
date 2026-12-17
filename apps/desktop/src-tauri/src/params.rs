@@ -52,7 +52,7 @@ pub(crate) struct Params {
     /// `gradient`, `solid`, `neon` o `shadow`.
     #[serde(default = "default_style")]
     pub(crate) lyric_style: String,
-    /// Paleta del degradado: `chicha`, `fuego`, `lima`, `oceano`, `violeta`, `dorado`.
+    /// Paleta del degradado: `chicha`, `fuego`, `lima`, `oceano`, `violeta`, `dorado`, `cine`.
     #[serde(default = "default_palette")]
     pub(crate) palette: String,
     /// Subrayado de la línea activa: `brush`, `thin` o `none`.
