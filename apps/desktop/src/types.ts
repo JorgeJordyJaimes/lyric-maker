@@ -232,7 +232,12 @@ export type ResetResult = {
   wordmark: RegionBox;
   warnings: string[];
 };
-export type TagSaveResult = { state: LyricsState; backup: string; audio_cleared: boolean };
+export type TagSaveResult = {
+  state: LyricsState;
+  backup: string;
+  audio_cleared: boolean;
+  warnings: string[];
+};
 
 export type ProjectView = {
   path: string;
@@ -298,6 +303,7 @@ export type RockolaView = {
   base_dir: string;
   audio_path: string;
   missing: string[];
+  warnings: string[];
 };
 
 export type ClipSummary = {

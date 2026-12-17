@@ -283,6 +283,16 @@ pub(crate) fn default_fps() -> u32 {
     60
 }
 
+/// Fps que la ventana sabe mostrar: 30 o 60. Un valor ajeno (sidecar editado
+/// a mano) vuelve al de fábrica en vez de dejar el selector en blanco.
+pub(crate) fn normalize_fps(fps: u32) -> u32 {
+    if fps == 30 || fps == 60 {
+        fps
+    } else {
+        default_fps()
+    }
+}
+
 pub(crate) fn default_format() -> String {
     "landscape".into()
 }

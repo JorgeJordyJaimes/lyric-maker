@@ -88,6 +88,8 @@ struct TagSaveResult {
     backup: String,
     /// El archivo de audio tenía tiempos y se limpiaron.
     audio_cleared: bool,
+    /// El audio se actualizó, pero algo posterior (vista previa o sidecar) falló.
+    warnings: Vec<String>,
 }
 
 /// Resultado de volver una canción a sus valores por defecto.
@@ -127,7 +129,8 @@ struct ClipSummary {
 
 use params::*;
 use params_apply::{
-    apply_ui_params, default_params_for, ensure_format_profiles, reset_removed_lyric_params,
+    apply_ui_params, default_params_for, ensure_format_profiles, normalize_params,
+    reset_removed_lyric_params,
 };
 
 use std::io::{BufRead, BufReader};
@@ -291,8 +294,23 @@ fn project_path(audio: &str) -> std::path::PathBuf {
 /// pesa decenas de KB; más allá de esto hay algo raro (o un archivo ajeno).
 const MAX_SIDECAR_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Tamaño máximo del JSON de un proyecto rockola.
+const MAX_ROCKOLA_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Tamaño máximo de una imagen elegida que se lee entera a memoria.
 const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Lee un archivo de texto con cota de tamaño y mensaje legible.
+fn read_text_bounded(path: &std::path::Path, max_bytes: u64, what: &str) -> Result<String, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("no se pudo abrir {what}: {e}"))?;
+    if meta.len() > max_bytes {
+        return Err(format!(
+            "{what} es demasiado grande (máximo {} MiB)",
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("no se pudo leer {what}: {e}"))
+}
 
 fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<String>), String> {
     let fallback = ProjectFile {
@@ -307,8 +325,10 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
     };
     let path = project_path(audio);
     // Sin sidecar no hay nada que recuperar: sesión nueva desde los tags.
-    let Ok(meta) = std::fs::metadata(&path) else {
-        return Ok((fallback, None));
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((fallback, None)),
+        Err(e) => return Err(sidecar_read_error(&e)),
     };
     // Existe pero no se puede leer: error duro antes que degradar en silencio
     // (la próxima escritura pisaría un proyecto que solo estaba bloqueado).
@@ -318,25 +338,22 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
     } else {
         match std::fs::read_to_string(&path) {
             Ok(raw) => raw,
-            Err(e) => {
-                return Err(format!(
-                    "No se pudo leer el proyecto guardado junto al audio ({e}). \
-                     Ciérralo si otra aplicación lo está usando y vuelve a abrir la canción."
-                ));
-            }
+            Err(e) => return Err(sidecar_read_error(&e)),
         }
     };
     // Una versión futura no se degrada a defaults: el autoguardado pisaría
     // el archivo nuevo con valores viejos. Se rechaza con error legible y el
-    // archivo queda intacto en su sitio.
-    if let Ok(probe) = serde_json::from_str::<ProjectFile>(&raw) {
-        if probe.schema > PROJECT_FILE_SCHEMA {
-            return Err(format!(
-                "El proyecto guardado junto al audio es de una versión más nueva \
-                 (schema {}) que esta aplicación no conoce (schema {PROJECT_FILE_SCHEMA}). \
-                 Actualiza la aplicación o abre el proyecto con ella; el archivo no se tocó.",
-                probe.schema
-            ));
+    // archivo queda intacto en su sitio. Se lee solo `schema` primero: un
+    // formato futuro puede no deserializar ya como el `ProjectFile` actual.
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
+        if let Some(schema) = value.get("schema").and_then(serde_json::Value::as_u64) {
+            if schema > u64::from(PROJECT_FILE_SCHEMA) {
+                return Err(format!(
+                    "El proyecto guardado junto al audio es de una versión más nueva \
+                     (schema {schema}) que esta aplicación no conoce (schema {PROJECT_FILE_SCHEMA}). \
+                     Actualiza la aplicación o abre el proyecto con ella; el archivo no se tocó."
+                ));
+            }
         }
     }
     match serde_json::from_str::<ProjectFile>(&raw) {
@@ -353,6 +370,10 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
                     }
                 }
             }
+            file.fps = normalize_fps(file.fps);
+            for profile in file.format_profiles.values_mut() {
+                profile.fps = normalize_fps(profile.fps);
+            }
             Ok((file, None))
         }
         Ok(_) => Ok((
@@ -367,6 +388,13 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
             Some(corrupt_sidecar_warning(&path, "está dañado")),
         )),
     }
+}
+
+fn sidecar_read_error(e: &std::io::Error) -> String {
+    format!(
+        "No se pudo leer el proyecto guardado junto al audio ({e}). \
+         Ciérralo si otra aplicación lo está usando y vuelve a abrir la canción."
+    )
 }
 
 /// Preserva el sidecar corrupto en un respaldo y arma el aviso honesto: la
@@ -771,6 +799,7 @@ async fn open_audio(path: String, state: State<'_, AppState>) -> Result<ProjectV
             });
         }
 
+        normalize_params(&mut saved.params);
         reset_removed_lyric_params(&mut saved.params, &template);
         let format_profiles =
             ensure_format_profiles(&saved.params, saved.fps, saved.format_profiles.clone());
@@ -910,6 +939,8 @@ struct RockolaView {
     audio_path: String,
     /// Archivos referenciados que no existen (audio o imágenes).
     missing: Vec<String>,
+    /// Imágenes que existen pero no se pudieron leer (p. ej. demasiado grandes).
+    warnings: Vec<String>,
 }
 
 fn rockola_resolve(base: &std::path::Path, rel: &str) -> std::path::PathBuf {
@@ -952,29 +983,64 @@ struct RockolaImages {
     artworks: Vec<Option<Vec<u8>>>,
     photos: Vec<Option<Vec<u8>>>,
     cues: Vec<Vec<u8>>,
+    warnings: Vec<String>,
 }
 
 fn rockola_read_images(project: &RockolaProject, base: &std::path::Path) -> RockolaImages {
-    let read_opt = |rel: &Option<String>| -> Option<Vec<u8>> {
-        rel.as_ref()
-            .and_then(|r| std::fs::read(rockola_resolve(base, r)).ok())
+    let mut warnings = Vec::new();
+    let mut read_image = |rel: &str, label: &str| -> Option<Vec<u8>> {
+        let rel = rel.trim();
+        if rel.is_empty() {
+            return None;
+        }
+        let path = rockola_resolve(base, rel);
+        if !path.exists() {
+            // Ya figura en `missing`: no hace falta duplicarlo como aviso.
+            return None;
+        }
+        match read_image_bounded(&path.to_string_lossy()) {
+            Ok(bytes) if !bytes.is_empty() => Some(bytes),
+            Ok(_) => {
+                warnings.push(format!("La {label} «{}» está vacía.", path.display()));
+                None
+            }
+            Err(e) => {
+                warnings.push(format!(
+                    "No se pudo leer la {label} «{}»: {e}",
+                    path.display()
+                ));
+                None
+            }
+        }
     };
+    let artworks = project
+        .segments
+        .iter()
+        .map(|s| {
+            s.artwork_path
+                .as_deref()
+                .and_then(|r| read_image(r, "portada"))
+        })
+        .collect();
+    let photos = project
+        .segments
+        .iter()
+        .map(|s| {
+            s.artist_photo_path
+                .as_deref()
+                .and_then(|r| read_image(r, "foto del artista"))
+        })
+        .collect();
+    let cues = project
+        .photo_cues
+        .iter()
+        .map(|c| read_image(&c.image_path, "foto de época").unwrap_or_default())
+        .collect();
     RockolaImages {
-        artworks: project
-            .segments
-            .iter()
-            .map(|s| read_opt(&s.artwork_path))
-            .collect(),
-        photos: project
-            .segments
-            .iter()
-            .map(|s| read_opt(&s.artist_photo_path))
-            .collect(),
-        cues: project
-            .photo_cues
-            .iter()
-            .map(|c| std::fs::read(rockola_resolve(base, &c.image_path)).unwrap_or_default())
-            .collect(),
+        artworks,
+        photos,
+        cues,
+        warnings,
     }
 }
 
@@ -1024,7 +1090,7 @@ fn build_rockola_preview(
     project: &RockolaProject,
     base: &std::path::Path,
     width: u32,
-) -> Result<Renderer, String> {
+) -> Result<(Renderer, Vec<String>), String> {
     let template = rockola_template(project)?;
     let skin = Skin::embedded_for(&project.template.id);
     let spec = RenderSpec {
@@ -1063,12 +1129,20 @@ fn build_rockola_preview(
         project.audio.duration_ms,
     )
     .map_err(|e| e.to_string())?;
-    Ok(renderer.with_rockola(
-        seg_views, cue_views, seg_art, seg_photos, cue_images, fade_ms,
+    Ok((
+        renderer.with_rockola(
+            seg_views, cue_views, seg_art, seg_photos, cue_images, fade_ms,
+        ),
+        images.warnings,
     ))
 }
 
-fn rockola_view(project: &RockolaProject, path: &str, base: &std::path::Path) -> RockolaView {
+fn rockola_view(
+    project: &RockolaProject,
+    path: &str,
+    base: &std::path::Path,
+    warnings: Vec<String>,
+) -> RockolaView {
     RockolaView {
         project: project.clone(),
         path: path.to_string(),
@@ -1077,6 +1151,7 @@ fn rockola_view(project: &RockolaProject, path: &str, base: &std::path::Path) ->
             .display()
             .to_string(),
         missing: rockola_missing(project, base),
+        warnings,
     }
 }
 
@@ -1088,8 +1163,11 @@ async fn load_rockola_project(
 ) -> Result<RockolaView, String> {
     let rockola_lock = Arc::clone(&state.rockola);
     tauri::async_runtime::spawn_blocking(move || -> Result<RockolaView, String> {
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|e| format!("no se pudo abrir el proyecto rockola: {e}"))?;
+        let raw = read_text_bounded(
+            std::path::Path::new(&path),
+            MAX_ROCKOLA_BYTES,
+            "el proyecto rockola",
+        )?;
         let project: RockolaProject = serde_json::from_str(&raw)
             .map_err(|e| format!("el proyecto rockola no se pudo leer: {e}"))?;
         project.validate()?;
@@ -1097,8 +1175,8 @@ async fn load_rockola_project(
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let preview = build_rockola_preview(&project, &base, 960)?;
-        let view = rockola_view(&project, &path, &base);
+        let (preview, warnings) = build_rockola_preview(&project, &base, 960)?;
+        let view = rockola_view(&project, &path, &base, warnings);
         let mut slot = lock_session(&rockola_lock)?;
         *slot = Some(RockolaSession {
             project,
@@ -1158,8 +1236,8 @@ async fn new_rockola_project(
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| std::path::PathBuf::from("."));
-        let preview = build_rockola_preview(&project, &base, 960)?;
-        let view = rockola_view(&project, "", &base);
+        let (preview, warnings) = build_rockola_preview(&project, &base, 960)?;
+        let view = rockola_view(&project, "", &base, warnings);
         let mut slot = lock_session(&rockola_lock)?;
         *slot = Some(RockolaSession {
             project,
@@ -1173,7 +1251,10 @@ async fn new_rockola_project(
     .map_err(|e| format!("no se pudo crear la rockola: {e}"))?
 }
 
-/// Guarda el proyecto rockola (con escritura atómica) y rehace su preview.
+/// Guarda el proyecto rockola con escritura atómica y rehace su preview.
+///
+/// Si se guarda en otra carpeta, las rutas relativas existentes se vuelven
+/// absolutas para que no dejen de encontrarse las imágenes ni el audio.
 #[tauri::command]
 async fn save_rockola_project(
     path: String,
@@ -1182,19 +1263,26 @@ async fn save_rockola_project(
 ) -> Result<RockolaView, String> {
     let rockola_lock = Arc::clone(&state.rockola);
     tauri::async_runtime::spawn_blocking(move || -> Result<RockolaView, String> {
+        let mut project = project;
         project.validate()?;
+        let mut slot = lock_session(&rockola_lock)?;
         let base = std::path::Path::new(&path)
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_else(|| std::path::PathBuf::from("."));
+        if let Some(current) = slot.as_ref() {
+            if current.base_dir != base {
+                rockola_rebase_paths(&mut project, &current.base_dir);
+            }
+        }
+        // La vista previa se construye antes de escribir: si falla, el archivo
+        // anterior queda intacto.
+        let (preview, warnings) = build_rockola_preview(&project, &base, 960)?;
         let json = serde_json::to_string_pretty(&project)
             .map_err(|e| format!("no se pudo escribir el proyecto: {e}"))?;
-        let tmp = std::path::Path::new(&path).with_extension("tmp");
-        std::fs::write(&tmp, json).map_err(|e| format!("no se pudo escribir el proyecto: {e}"))?;
-        std::fs::rename(&tmp, &path).map_err(|e| format!("no se pudo guardar el proyecto: {e}"))?;
-        let preview = build_rockola_preview(&project, &base, 960)?;
-        let view = rockola_view(&project, &path, &base);
-        let mut slot = lock_session(&rockola_lock)?;
+        kumbia_render::atomic_write(std::path::Path::new(&path), json.as_bytes())
+            .map_err(|e| format!("no se pudo guardar el proyecto: {e}"))?;
+        let view = rockola_view(&project, &path, &base, warnings);
         *slot = Some(RockolaSession {
             project,
             base_dir: base,
@@ -1205,6 +1293,28 @@ async fn save_rockola_project(
     })
     .await
     .map_err(|e| format!("no se pudo guardar la rockola: {e}"))?
+}
+
+/// Pasa a absolutas las rutas relativas del proyecto ancladas en `old_base`.
+fn rockola_rebase_paths(project: &mut RockolaProject, old_base: &std::path::Path) {
+    let rebase = |rel: &mut String| {
+        if rel.trim().is_empty() || std::path::Path::new(rel.as_str()).is_absolute() {
+            return;
+        }
+        *rel = rockola_resolve(old_base, rel).display().to_string();
+    };
+    rebase(&mut project.audio.path);
+    for seg in &mut project.segments {
+        if let Some(path) = &mut seg.artwork_path {
+            rebase(path);
+        }
+        if let Some(path) = &mut seg.artist_photo_path {
+            rebase(path);
+        }
+    }
+    for cue in &mut project.photo_cues {
+        rebase(&mut cue.image_path);
+    }
 }
 
 /// Fotograma de la rockola en el instante pedido (mismo formato que `preview_frame`).
@@ -1221,7 +1331,8 @@ async fn rockola_preview_frame(
         if let Some(requested) = width {
             let requested = requested.clamp(320, 1920);
             if (requested as i64 - session.preview_width as i64).abs() > 80 {
-                let fresh = build_rockola_preview(&session.project, &session.base_dir, requested)?;
+                let (fresh, _) =
+                    build_rockola_preview(&session.project, &session.base_dir, requested)?;
                 session.preview = fresh;
                 session.preview_width = requested;
             }
@@ -1280,6 +1391,7 @@ async fn export_rockola(
         let skin = Skin::embedded_for(&template.id);
         let images = rockola_read_images(&project, &base);
         let (seg_art, seg_photos, cue_images) = (images.artworks, images.photos, images.cues);
+        let image_warnings = images.warnings;
         let app_progress = app.clone();
         let progress = move |done: u64, total: u64| {
             let _ = app_progress.emit("export-progress", Progress { done, total });
@@ -1300,6 +1412,8 @@ async fn export_rockola(
         };
         let stats = kumbia_render::render_rockola(&job).map_err(|e| e.to_string())?;
         let size_bytes = std::fs::metadata(&out_clone).map(|m| m.len()).unwrap_or(0);
+        let mut warnings = stats.warnings.clone();
+        warnings.extend(image_warnings);
         Ok(ClipSummary {
             out: out_clone,
             frames: stats.frames,
@@ -1309,7 +1423,7 @@ async fn export_rockola(
             compose_ms: stats.compose_ms,
             write_ms: stats.write_ms,
             size_bytes,
-            warnings: stats.warnings,
+            warnings,
         })
     });
     handle
@@ -1619,8 +1733,16 @@ async fn write_audio_tags(state: State<'_, AppState>) -> Result<TagSaveResult, S
         session.tag_lrc = Some(lrc);
         session.tag_lines = Some(lines.clone());
         set_selected_lyrics(session, LyricsSource::Tag, lines);
-        refresh_preview(session)?;
-        write_project(
+        // El audio ya se escribió y tiene respaldo: un fallo posterior se
+        // informa como aviso, no como error, para no perder el respaldo ni
+        // hacer creer que el archivo no cambió.
+        let mut warnings = Vec::new();
+        if let Err(e) = refresh_preview(session) {
+            warnings.push(format!(
+                "El audio se actualizó, pero la vista previa no se pudo reconstruir: {e}"
+            ));
+        }
+        if let Err(e) = write_project(
             &session.audio,
             &session.meta,
             &session.params,
@@ -1629,12 +1751,17 @@ async fn write_audio_tags(state: State<'_, AppState>) -> Result<TagSaveResult, S
             session.manual_lrc.as_deref(),
             session.manual_lines.as_deref(),
             session.lyrics_source,
-        )?;
+        ) {
+            warnings.push(format!(
+                "El audio se actualizó, pero no se pudo guardar el proyecto junto al audio: {e}"
+            ));
+        }
 
         Ok(TagSaveResult {
             state: lyrics_view(session),
             backup: backup.display().to_string(),
             audio_cleared: true,
+            warnings,
         })
     })
     .await
@@ -1675,18 +1802,33 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
             Err(e) => return Err(e.to_string()),
         };
 
+        let mut warnings = Vec::new();
         if audio_cleared {
-            let info = kumbia_tags::FileStore
-                .read(std::path::Path::new(&session.audio))
-                .map_err(|e| e.to_string())?;
-            session.info.lrc = info.lrc.clone();
-            session.info.sync_json = None;
-            session.tag_lrc = info.lrc.clone().filter(|text| !text.trim().is_empty());
-            session.tag_lines = session
-                .tag_lrc
-                .as_deref()
-                .map(lines_from_lrc)
-                .filter(|lines| has_lines(lines));
+            match kumbia_tags::FileStore.read(std::path::Path::new(&session.audio)) {
+                Ok(info) => {
+                    session.info.lrc = info.lrc.clone();
+                    session.info.sync_json = None;
+                    session.tag_lrc = info.lrc.clone().filter(|text| !text.trim().is_empty());
+                    session.tag_lines = session
+                        .tag_lrc
+                        .as_deref()
+                        .map(lines_from_lrc)
+                        .filter(|lines| has_lines(lines));
+                }
+                Err(e) => {
+                    session.info.lrc = None;
+                    session.info.sync_json = None;
+                    session.tag_lrc = None;
+                    session.tag_lines = None;
+                    warnings.push(format!(
+                        "El audio se actualizó con respaldo {}, pero no se pudieron releer sus etiquetas: {e}",
+                        backup
+                            .as_ref()
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_default()
+                    ));
+                }
+            }
         }
 
         let plain = without_times(&session.lyrics_lines);
@@ -1703,8 +1845,12 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
                 set_selected_lyrics(session, LyricsSource::Tag, plain);
             }
         }
-        refresh_preview(session)?;
-        write_project(
+        if let Err(e) = refresh_preview(session) {
+            warnings.push(format!(
+                "El audio se actualizó, pero la vista previa no se pudo reconstruir: {e}"
+            ));
+        }
+        if let Err(e) = write_project(
             &session.audio,
             &session.meta,
             &session.params,
@@ -1713,7 +1859,11 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
             session.manual_lrc.as_deref(),
             session.manual_lines.as_deref(),
             session.lyrics_source,
-        )?;
+        ) {
+            warnings.push(format!(
+                "El audio se actualizó, pero no se pudo guardar el proyecto junto al audio: {e}"
+            ));
+        }
 
         Ok(TagSaveResult {
             state: lyrics_view(session),
@@ -1721,6 +1871,7 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
                 .map(|path| path.display().to_string())
                 .unwrap_or_default(),
             audio_cleared,
+            warnings,
         })
     })
     .await
@@ -1742,9 +1893,7 @@ async fn apply_params(
         let session = slot.as_mut().ok_or("no hay canción abierta")?;
 
         let mut params = params;
-        params.artwork_focus_x = params.artwork_focus_x.clamp(0.0, 1.0);
-        params.artwork_focus_y = params.artwork_focus_y.clamp(0.0, 1.0);
-        params.artwork_zoom = params.artwork_zoom.clamp(1.0, 3.0);
+        normalize_params(&mut params);
 
         session.template = parse_template(&params)?;
         reset_removed_lyric_params(&mut params, &session.template);
@@ -1792,9 +1941,9 @@ async fn apply_params(
         )?;
         session.preview_alt = None;
 
-        // El fps llega por IPC y del sidecar: sin cota, un valor disparado
-        // haría un render de billones de fotogramas.
-        let fps = fps.clamp(1, 240);
+        // El fps llega por IPC y del sidecar: solo se aceptan los valores que
+        // la ventana ofrece; cualquier otro vuelve al de fábrica.
+        let fps = normalize_fps(fps);
         let format_profiles = ensure_format_profiles(&params, fps, format_profiles);
         session.params = params.clone();
         session.meta = meta.clone();
@@ -2412,6 +2561,23 @@ mod tests {
             end_ms: end,
             effective_end_ms: None,
             blank: true,
+        }
+    }
+
+    fn audio_info(title: Option<&str>) -> AudioInfo {
+        AudioInfo {
+            lrc: None,
+            sync_json: None,
+            container: kumbia_tags::Container::Mp3,
+            duration_ms: 120_000,
+            bpm: None,
+            album: None,
+            year: None,
+            label: None,
+            catalog: None,
+            artwork: None,
+            title: title.map(str::to_string),
+            artist: None,
         }
     }
 
@@ -3670,6 +3836,256 @@ mod tests {
         );
 
         let _ = std::fs::remove_file(sidecar);
+    }
+
+    #[test]
+    fn un_sidecar_futuro_con_forma_distinta_se_rechaza_intacto() {
+        let audio =
+            std::env::temp_dir().join(format!("kumbia-future-shape-{}.mp3", std::process::id()));
+        let audio_str = audio.to_str().unwrap();
+        let sidecar = project_path(audio_str);
+        let raw = r#"{"schema": 99, "params": {"forma_nueva": true}}"#;
+        std::fs::write(&sidecar, raw).unwrap();
+
+        let err = load_project(audio_str, &audio_info(None))
+            .expect_err("una versión futura no se abre degradada");
+        assert!(err.contains("más nueva"), "el error debe explicarlo: {err}");
+        assert_eq!(
+            std::fs::read_to_string(&sidecar).unwrap(),
+            raw,
+            "el archivo futuro queda intacto"
+        );
+        let _ = std::fs::remove_file(sidecar);
+    }
+
+    #[test]
+    fn un_error_al_consultar_el_sidecar_no_se_confunde_con_ausencia() {
+        let audio = "ruta\0mala.mp3";
+        let err = load_project(audio, &audio_info(None))
+            .expect_err("un error de E/S no es «no hay sidecar»");
+        assert!(
+            err.contains("No se pudo leer el proyecto guardado"),
+            "mensaje legible: {err}"
+        );
+    }
+
+    #[test]
+    fn un_fps_fuera_de_catalogo_vuelve_al_de_fabrica() {
+        let audio =
+            std::env::temp_dir().join(format!("kumbia-fps-raro-{}.mp3", std::process::id()));
+        let audio_str = audio.to_str().unwrap();
+        let sidecar = project_path(audio_str);
+        let raw = serde_json::json!({
+            "schema": PROJECT_FILE_SCHEMA,
+            "meta": Meta::default(),
+            "params": Params::default(),
+            "fps": 4_000_000_000u32,
+            "format_profiles": {
+                "landscape": { "fps": 30 },
+                "vertical": { "fps": 17 }
+            },
+        })
+        .to_string();
+        std::fs::write(&sidecar, raw).unwrap();
+
+        let (file, warning) =
+            load_project(audio_str, &audio_info(None)).expect("el sidecar debe abrir");
+        assert!(warning.is_none());
+        assert_eq!(file.fps, 60);
+        assert_eq!(file.format_profiles["landscape"].fps, 30);
+        assert_eq!(file.format_profiles["vertical"].fps, 60);
+        let _ = std::fs::remove_file(sidecar);
+    }
+
+    #[test]
+    fn el_encuadre_fuera_de_rango_no_invalida_la_plantilla() {
+        let params = Params {
+            format: "landscape".into(),
+            artwork_focus_x: 2.0,
+            artwork_focus_y: -1.0,
+            artwork_zoom: 9.0,
+            artwork_h_focus_x: Some(2.0),
+            artwork_h_focus_y: Some(-1.0),
+            artwork_h_zoom: Some(9.0),
+            ..Params::default()
+        };
+        assert_eq!(params_apply::effective_framing(&params), (1.0, 0.0, 3.0));
+        let mut normalized = params.clone();
+        normalize_params(&mut normalized);
+        assert_eq!(
+            (
+                normalized.artwork_focus_x,
+                normalized.artwork_focus_y,
+                normalized.artwork_zoom,
+                normalized.artwork_h_focus_x,
+                normalized.artwork_h_focus_y,
+                normalized.artwork_h_zoom,
+            ),
+            (1.0, 0.0, 3.0, Some(1.0), Some(0.0), Some(3.0))
+        );
+
+        let mut template = kumbia_render::embedded_template("EDITORIAL_H").expect("plantilla");
+        apply_ui_params(&mut template, &params);
+        assert!(template.validate().is_ok());
+        let look = kumbia_render::manifest_look(&template);
+        assert_eq!(look.artwork_focus_x, 1.0);
+        assert_eq!(look.artwork_focus_y, 0.0);
+        assert_eq!(look.artwork_zoom, 3.0);
+    }
+
+    #[test]
+    fn los_perfiles_comparten_portada_y_colores_pero_no_el_espaciado() {
+        let mut overrides = kumbia_render::MetaOverrides::new();
+        overrides.insert(
+            kumbia_render::MetaField::Title,
+            kumbia_render::MetaOverride {
+                color: Some("#FF0000".into()),
+            },
+        );
+        let horizontal = Params {
+            format: "landscape".into(),
+            template: Some("EDITORIAL_H".into()),
+            artwork_fit: "contain".into(),
+            meta_overrides: overrides,
+            lyric_tracking: 5.0,
+            ..Params::default()
+        };
+        let mut profiles = FormatProfiles::new();
+        let lyrics_v = kumbia_render::embedded_template("LYRICS_V").expect("plantilla");
+        profiles.insert(
+            "vertical".into(),
+            FormatSnapshot {
+                params: default_params_for(&lyrics_v, "vertical"),
+                fps: 60,
+            },
+        );
+        let out = ensure_format_profiles(&horizontal, 60, profiles);
+        let vertical = &out["vertical"].params;
+        assert_eq!(vertical.artwork_fit, "contain");
+        assert_eq!(
+            vertical
+                .meta_overrides
+                .get(&kumbia_render::MetaField::Title)
+                .and_then(|value| value.color.as_deref()),
+            Some("#FF0000")
+        );
+        // Cada formato conserva el espaciado de su propio manifiesto.
+        assert_eq!(out["landscape"].params.lyric_tracking, -2.0);
+        assert_eq!(vertical.lyric_tracking, -1.0);
+    }
+
+    #[test]
+    fn guardar_rockola_en_otra_carpeta_absolutiza_las_rutas_relativas() {
+        let old_base = std::env::temp_dir().join("kumbia-rockola-old");
+        let mut project = RockolaProject {
+            schema: ROCKOLA_SCHEMA,
+            kind: PieceKind::Rockola,
+            audio: AudioRef {
+                path: "audio.mp3".into(),
+                duration_ms: 1_000,
+            },
+            template: TemplateRef {
+                id: "RB".into(),
+                params: Default::default(),
+            },
+            render: RenderSpec {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                crf: 20,
+            },
+            segments: vec![kumbia_core::RockolaSegment {
+                start_ms: 0,
+                end_ms: 1_000,
+                meta: Meta::default(),
+                artwork_path: Some("covers/a.png".into()),
+                artist_photo_path: Some("fotos/b.png".into()),
+                lyric_lines: Vec::new(),
+            }],
+            photo_cues: vec![kumbia_core::PhotoCue {
+                start_ms: 0,
+                end_ms: 1_000,
+                image_path: "cues/c.png".into(),
+                caption: None,
+            }],
+        };
+        rockola_rebase_paths(&mut project, &old_base);
+        assert_eq!(
+            project.audio.path,
+            old_base.join("audio.mp3").display().to_string()
+        );
+        assert_eq!(
+            project.segments[0].artwork_path.as_deref(),
+            Some(old_base.join("covers/a.png").display().to_string().as_str())
+        );
+        assert_eq!(
+            project.segments[0].artist_photo_path.as_deref(),
+            Some(old_base.join("fotos/b.png").display().to_string().as_str())
+        );
+        assert_eq!(
+            project.photo_cues[0].image_path,
+            old_base.join("cues/c.png").display().to_string()
+        );
+    }
+
+    #[test]
+    fn la_rockola_acota_el_json_y_avisa_de_imagenes_ilegibles() {
+        let dir = std::env::temp_dir().join(format!("kumbia-rockola-bound-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let json = dir.join("enorme.kumbia-rockola.json");
+        let file = std::fs::File::create(&json).unwrap();
+        file.set_len(MAX_ROCKOLA_BYTES + 1).unwrap();
+        drop(file);
+        let err = read_text_bounded(&json, MAX_ROCKOLA_BYTES, "el proyecto rockola")
+            .expect_err("un JSON enorme no se lee entero");
+        assert!(err.contains("demasiado grande"), "aviso claro: {err}");
+
+        let image = dir.join("grande.png");
+        let file = std::fs::File::create(&image).unwrap();
+        file.set_len(MAX_IMAGE_BYTES + 1).unwrap();
+        drop(file);
+        let project = RockolaProject {
+            schema: ROCKOLA_SCHEMA,
+            kind: PieceKind::Rockola,
+            audio: AudioRef {
+                path: "audio.mp3".into(),
+                duration_ms: 1_000,
+            },
+            template: TemplateRef {
+                id: "RB".into(),
+                params: Default::default(),
+            },
+            render: RenderSpec {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                crf: 20,
+            },
+            segments: vec![kumbia_core::RockolaSegment {
+                start_ms: 0,
+                end_ms: 1_000,
+                meta: Meta::default(),
+                artwork_path: Some("grande.png".into()),
+                artist_photo_path: None,
+                lyric_lines: Vec::new(),
+            }],
+            photo_cues: vec![kumbia_core::PhotoCue {
+                start_ms: 0,
+                end_ms: 1_000,
+                image_path: "grande.png".into(),
+                caption: None,
+            }],
+        };
+        let images = rockola_read_images(&project, &dir);
+        assert!(images.artworks[0].is_none());
+        assert!(images.cues[0].is_empty());
+        assert_eq!(images.warnings.len(), 2, "{:?}", images.warnings);
+        assert!(images.warnings.iter().all(|w| w.contains("supera")));
+
+        let _ = std::fs::remove_file(&json);
+        let _ = std::fs::remove_file(&image);
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]

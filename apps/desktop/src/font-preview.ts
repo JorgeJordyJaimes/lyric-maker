@@ -42,6 +42,58 @@ const PREVIEW_FACES: Record<string, string> = {
     "../../../assets/fonts/SourceSans3-Regular.ttf",
     import.meta.url,
   ).href,
+  lilita_one: new URL(
+    "../../../assets/fonts/LilitaOne-Regular.ttf",
+    import.meta.url,
+  ).href,
+  shrikhand: new URL(
+    "../../../assets/fonts/Shrikhand-Regular.ttf",
+    import.meta.url,
+  ).href,
+  chicle: new URL(
+    "../../../assets/fonts/Chicle-Regular.ttf",
+    import.meta.url,
+  ).href,
+  titan_one: new URL(
+    "../../../assets/fonts/TitanOne-Regular.ttf",
+    import.meta.url,
+  ).href,
+  luckiest_guy: new URL(
+    "../../../assets/fonts/LuckiestGuy-Regular.ttf",
+    import.meta.url,
+  ).href,
+  bangers: new URL(
+    "../../../assets/fonts/Bangers-Regular.ttf",
+    import.meta.url,
+  ).href,
+  knewave: new URL(
+    "../../../assets/fonts/Knewave-Regular.ttf",
+    import.meta.url,
+  ).href,
+  permanent_marker: new URL(
+    "../../../assets/fonts/PermanentMarker-Regular.ttf",
+    import.meta.url,
+  ).href,
+  paytone_one: new URL(
+    "../../../assets/fonts/PaytoneOne-Regular.ttf",
+    import.meta.url,
+  ).href,
+  righteous: new URL(
+    "../../../assets/fonts/Righteous-Regular.ttf",
+    import.meta.url,
+  ).href,
+  anton: new URL(
+    "../../../assets/fonts/Anton-Regular.ttf",
+    import.meta.url,
+  ).href,
+  bungee: new URL(
+    "../../../templates/T1/fonts/Bungee-Regular.ttf",
+    import.meta.url,
+  ).href,
+  sniglet: new URL(
+    "../../../templates/T1/fonts/Sniglet-ExtraBold.ttf",
+    import.meta.url,
+  ).href,
 };
 
 const CSS_FAMILIES: Record<string, string> = {
@@ -55,6 +107,19 @@ const CSS_FAMILIES: Record<string, string> = {
   inter: "KumbiaPreview-Inter",
   roboto: "KumbiaPreview-Roboto",
   source_sans_3: "KumbiaPreview-SourceSans3",
+  lilita_one: "KumbiaPreview-LilitaOne",
+  shrikhand: "KumbiaPreview-Shrikhand",
+  chicle: "KumbiaPreview-Chicle",
+  titan_one: "KumbiaPreview-TitanOne",
+  luckiest_guy: "KumbiaPreview-LuckiestGuy",
+  bangers: "KumbiaPreview-Bangers",
+  knewave: "KumbiaPreview-Knewave",
+  permanent_marker: "KumbiaPreview-PermanentMarker",
+  paytone_one: "KumbiaPreview-PaytoneOne",
+  righteous: "KumbiaPreview-Righteous",
+  anton: "KumbiaPreview-Anton",
+  bungee: "KumbiaPreview-Bungee",
+  sniglet: "KumbiaPreview-Sniglet",
 };
 
 export function installFontPreviews() {

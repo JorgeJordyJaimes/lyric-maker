@@ -508,7 +508,7 @@ function applyTypeProfile(profile: TypeProfile, template: TemplateOption | undef
   if (profile.lyric_style) el.pStyle.value = profile.lyric_style;
   if (profile.palette) el.pPalette.value = profile.palette;
   if (profile.underline) el.pUnderline.value = profile.underline;
-  if (template?.gradient) {
+  if (template?.gradient || template?.panel_gradient) {
     if (profile.backdrop_palette) el.pBackdrop.value = profile.backdrop_palette;
     if (profile.backdrop_color) el.pBackdropColor.value = profile.backdrop_color;
     if (profile.backdrop_glow) el.pBackdropGlow.value = profile.backdrop_glow;
@@ -715,6 +715,14 @@ const SELECT_DEFAULT_FIELDS: Partial<Record<string, keyof TemplateOption>> = {
   "p-lyric-lines": "default_lyric_lines",
 };
 
+/** Textos cuyo valor de fábrica es el default de Rust, no el HTML vacío. */
+const FIXED_TEXT_DEFAULTS: Record<string, string> = {
+  "p-end-message": "Mira el video completo con letra en el canal",
+  "p-end-cta": "Suscríbete para más",
+  "p-end-video-label": "Video recomendado",
+  "p-end-playlist-label": "Lista de reproducción",
+};
+
 /** Variación editorial activa: es la fábrica de sus tres colores. */
 function editorialPaletteById(): EditorialPalette | null {
   const id = project?.params.editorial_palette;
@@ -724,6 +732,15 @@ function editorialPaletteById(): EditorialPalette | null {
 
 /** Valor de fábrica de un control; null = no rastreado. */
 function controlDefault(c: PanelControl): string | null {
+  // El color de letra de fábrica es «auto»: mientras esté en automático el
+  // selector no cuenta; en manual cualquier color difiere de la fábrica.
+  if (c.id === "p-lyric-color") {
+    return (c as HTMLInputElement).dataset.auto === "1"
+      ? c.value.toLowerCase()
+      : "auto";
+  }
+  const fixedText = FIXED_TEXT_DEFAULTS[c.id];
+  if (fixedText !== undefined) return fixedText;
   if (c instanceof HTMLSelectElement) {
     // Fábricas fijas: no dependen de la plantilla ni del proyecto.
     if (c.id === "p-fps") return "60";
@@ -745,7 +762,16 @@ function controlDefault(c: PanelControl): string | null {
   }
   if (c instanceof HTMLInputElement) {
     if (c.type === "range") return String(rangeDefault(c));
-    if (c.type === "checkbox") return c.defaultChecked ? "checked" : "unchecked";
+    if (c.type === "checkbox") {
+      // Este control es «mostrar artista» en Editorial/Discografía (fábrica
+      // false en las variantes glossy como Discografía) y «texto sobre la
+      // foto» en el resto (fábrica false en Rust).
+      if (c.id === "p-editorial-artist") {
+        const t = activeTemplate();
+        return t?.editorial && !t.glossy ? "checked" : "unchecked";
+      }
+      return c.defaultChecked ? "checked" : "unchecked";
+    }
     if (c.type === "color") {
       const palette = editorialPaletteById();
       if (c.id === "p-editorial-bg" && palette) return palette.background.toLowerCase();
@@ -1437,14 +1463,16 @@ async function doSaveNow(): Promise<boolean> {
  * uno en vuelo. Si durante la espera hubo cambios nuevos, repite hasta
  * dejar el estado estable. Lo usan exportar y el cierre de ventana.
  */
-async function flushSave() {
+async function flushSave(): Promise<boolean> {
+  let ok = true;
   while (saving !== null || queuedSave !== null || saveInFlight) {
     if (saving !== null) {
       window.clearTimeout(saving);
       saving = null;
     }
-    await saveNow();
+    ok = await saveNow();
   }
+  return ok;
 }
 
 function readMeta(): Meta {
@@ -1828,6 +1856,9 @@ let clockBaseMs = 0;
 let clockStart = 0;
 
 function currentTimeMs(): number {
+  // En pausa manda el cabezal visible: el reloj de respaldo solo avanza
+  // mientras se reproduce (si no, editar en pausa evaluaba un tiempo falso).
+  if (!playing) return Math.max(0, Number(el.scrub.value) || 0);
   if (!audio.paused && !audio.ended && audio.readyState >= 2) {
     return audio.currentTime * 1000;
   }
@@ -2167,6 +2198,17 @@ function clearRockolaPanel() {
   el.rockolaAddCue.disabled = true;
 }
 
+function rockolaStatusText(view: RockolaView): string {
+  const notes: string[] = [];
+  if (view.missing.length > 0) {
+    notes.push(`Faltan archivos: ${view.missing.join(", ")}`);
+  }
+  if (view.warnings.length > 0) notes.push(view.warnings.join(" · "));
+  return notes.length > 0
+    ? notes.join(" · ")
+    : `${view.project.segments.length} canciones · ${view.project.photo_cues.length} épocas`;
+}
+
 function enterRockola(view: RockolaView) {
   if (saving !== null) {
     window.clearTimeout(saving);
@@ -2210,42 +2252,46 @@ function enterRockola(view: RockolaView) {
   el.rockolaAddSegment.disabled = false;
   el.rockolaAddCue.disabled = false;
   renderRockolaEditor();
-  el.rockolaStatus.textContent =
-    view.missing.length > 0
-      ? `Faltan archivos: ${view.missing.join(", ")}`
-      : `${view.project.segments.length} canciones · ${view.project.photo_cues.length} épocas`;
+  el.rockolaStatus.textContent = rockolaStatusText(view);
   showTab("rockola");
   updateTime(0);
   void requestFrame(0, true);
 }
 
+let rockolaSaving = false;
 async function saveRockola(): Promise<boolean> {
-  if (!rockola) return false;
-  const project = collectRockola();
-  if (!project) return false;
-  let path = rockola.path;
-  if (!path) {
-    const stem =
-      rockola.audio_path
-        .split(/[\\/]/)
-        .pop()
-        ?.replace(/\.[^.]+$/, "") ?? "rockola";
-    const picked = await save({
-      defaultPath: `${rockola.base_dir}\\${stem}.kumbia-rockola.json`,
-      filters: [{ name: "Proyecto rockola", extensions: ["json"] }],
-    });
-    if (typeof picked !== "string") return false;
-    path = picked;
-  }
+  if (!rockola || rockolaSaving) return false;
+  rockolaSaving = true;
+  el.rockolaSave.disabled = true;
   try {
+    const project = collectRockola();
+    if (!project) return false;
+    let path = rockola.path;
+    if (!path) {
+      const stem =
+        rockola.audio_path
+          .split(/[\\/]/)
+          .pop()
+          ?.replace(/\.[^.]+$/, "") ?? "rockola";
+      const picked = await save({
+        defaultPath: `${rockola.base_dir}\\${stem}.kumbia-rockola.json`,
+        filters: [{ name: "Proyecto rockola", extensions: ["json"] }],
+      });
+      if (typeof picked !== "string") return false;
+      path = picked;
+    }
     const view = await invoke<RockolaView>("save_rockola_project", { path, project });
     rockola = view;
     renderRockolaEditor();
+    el.rockolaStatus.textContent = rockolaStatusText(view);
     setStatus("Proyecto rockola guardado.", "ok");
     return true;
   } catch (e) {
     setStatus(`No se pudo guardar la rockola: ${e}`, "error");
     return false;
+  } finally {
+    rockolaSaving = false;
+    el.rockolaSave.disabled = !rockola;
   }
 }
 
@@ -2412,10 +2458,12 @@ el.pick.addEventListener("click", async () => {
   await openAudioFile(path);
 });
 
-async function openAudioFile(path: string) {
-  if (saving !== null) {
-    window.clearTimeout(saving);
-    saving = null;
+async function openAudioFile(path: string): Promise<boolean> {
+  // Una escritura pendiente del proyecto anterior debe terminar antes de
+  // abrir otra sesión: si no, un apply_params viejo podría caer sobre la
+  // canción nueva. Si falla, se conserva lo que ya estaba abierto.
+  if (saving !== null || queuedSave !== null || saveInFlight) {
+    if (!(await flushSave())) return false;
   }
   rockola = null;
   clearRockolaPanel();
@@ -2460,7 +2508,7 @@ async function openAudioFile(path: string) {
         "El archivo no tiene letra: puedes escribirla en «Editar y sincronizar…», en la pestaña Letra.",
         "info",
       );
-      return;
+      return true;
     }
 
     const start = view.marks_ms.length ? Math.max(0, view.marks_ms[0] - 700) : 0;
@@ -2479,11 +2527,13 @@ async function openAudioFile(path: string) {
         "ok",
       );
     }
+    return true;
   } catch (e) {
     el.empty.textContent = "No se pudo abrir";
     el.empty.classList.remove("hidden");
     syncModeControls();
     setStatus(`Error: ${e}`, "error");
+    return false;
   }
 }
 
@@ -2875,29 +2925,35 @@ el.pTemplate.addEventListener("change", () => {
   captureActiveTypeProfile();
   const template = templates.find((t) => t.id === el.pTemplate.value);
   const family = familyOf(template);
+  const sameFamily = family === activeFamily;
   const stored = project?.params;
   const glossy = !!template?.glossy;
-  el.pEditorialArtist.checked = template?.editorial
-    ? (stored?.editorial_show_artist ?? !glossy)
-    : (stored?.photo_text_enabled ?? false);
-  // La ficha y el resaltado son de la plantilla, no del perfil de familia:
-  // se aplican desde el manifiesto al saltar a Gradiente o Editorial, como hoy.
-  if (template?.gradient || template?.editorial) {
-    if (template.default_ficha) el.pFicha.value = template.default_ficha;
-    if (template.default_highlight) el.pHighlight.value = template.default_highlight;
-  }
-  if (template?.editorial) {
-    editorialChoice = template.default_editorial_palette ?? "referencia";
-    const preset = editorialPreset(editorialChoice);
-    if (preset) {
-      el.pEditorialBg.value = preset.background;
-      el.pEditorialSupport.value = preset.support;
-      el.pEditorialAccent.value = preset.accent;
+  // Cambiar de variante dentro de la misma familia conserva lo que el usuario
+  // tenía (incluidos artista, portada, variación y colores). Solo al cruzar
+  // de familia se parte de los valores de fábrica de la plantilla destino.
+  if (!sameFamily) {
+    el.pEditorialArtist.checked = template?.editorial
+      ? (stored?.editorial_show_artist ?? !glossy)
+      : (stored?.photo_text_enabled ?? false);
+    // La ficha y el resaltado son de la plantilla, no del perfil de familia:
+    // se aplican desde el manifiesto al saltar a Gradiente o Editorial, como hoy.
+    if (template?.gradient || template?.editorial) {
+      if (template.default_ficha) el.pFicha.value = template.default_ficha;
+      if (template.default_highlight) el.pHighlight.value = template.default_highlight;
     }
-    el.pEditorialArtist.checked = !template?.glossy;
-    el.pEditorialCover.checked = true;
-    el.pEditorialScale.value = "1";
-    renderEditorialPalettes();
+    if (template?.editorial) {
+      editorialChoice = template.default_editorial_palette ?? "referencia";
+      const preset = editorialPreset(editorialChoice);
+      if (preset) {
+        el.pEditorialBg.value = preset.background;
+        el.pEditorialSupport.value = preset.support;
+        el.pEditorialAccent.value = preset.accent;
+      }
+      el.pEditorialArtist.checked = !template?.glossy;
+      el.pEditorialCover.checked = true;
+      el.pEditorialScale.value = "1";
+      renderEditorialPalettes();
+    }
   }
   const profile = familyProfiles[family] ?? defaultTypeProfile(template);
   familyProfiles[family] = profile;
@@ -3030,7 +3086,7 @@ el.export.addEventListener("click", async () => {
 
   // Lo editado en los últimos 400 ms todavía no está guardado: sin este
   // flush, el MP4 salía con la configuración anterior sin que nadie avisara.
-  await flushSave();
+  if (!(await flushSave())) return;
 
   const vertical = el.pFormat.value === "vertical";
   const fromS = vertical ? Number(el.from.value) : 0;
@@ -3724,6 +3780,7 @@ function currentParams(override?: { format?: string; template?: string | null })
 function syncSharedParams(target: Params, source: Params) {
   target.artwork_path = source.artwork_path;
   target.artwork_none = source.artwork_none;
+  target.artwork_fit = source.artwork_fit;
   target.badge_path = source.badge_path;
   target.editorial_logo_path = source.editorial_logo_path;
   target.font = source.font;
@@ -3734,6 +3791,7 @@ function syncSharedParams(target: Params, source: Params) {
   target.lyric_color = source.lyric_color;
   target.lyric_align = source.lyric_align;
   target.lyric_lines = source.lyric_lines;
+  target.meta_overrides = source.meta_overrides;
   target.family_profiles = { ...source.family_profiles };
 }
 
@@ -4835,16 +4893,18 @@ el.lyricsToAudio.addEventListener("click", async () => {
   try {
     const result = await invoke<TagSaveResult>("write_audio_tags");
     applyLyricsState(result.state);
+    const warningNote =
+      result.warnings.length > 0 ? ` Avisos: ${result.warnings.join("; ")}.` : "";
     if (await reloadAudioSource(position)) {
       await requestFrame(position, true);
-      setLyricsStatus(
-        `Letra guardada en el audio. Respaldo: ${result.backup}`,
-        "ok",
-      );
+      const message = `Letra guardada en el audio. Respaldo: ${result.backup}.${warningNote}`;
+      const kind = result.warnings.length > 0 ? "info" : "ok";
+      setLyricsStatus(message, kind);
+      if (result.warnings.length > 0) setStatus(message, "info");
     } else {
       const message =
         `Se escribieron los tags, pero el audio no se pudo recargar. ` +
-        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}`;
+        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}.${warningNote}`;
       setLyricsStatus(message, "error");
       setStatus(message, "error");
     }
@@ -4877,6 +4937,10 @@ el.lyricsRestoreBackup.addEventListener("click", async () => {
   if (!confirmed) return;
 
   const path = project.path;
+  const position = Number(el.scrub.value);
+  if (saving !== null || queuedSave !== null || saveInFlight) {
+    if (!(await flushSave())) return;
+  }
   stopPlayback();
   // Liberar el archivo para que Windows permita reemplazarlo.
   audio.removeAttribute("src");
@@ -4885,12 +4949,19 @@ el.lyricsRestoreBackup.addEventListener("click", async () => {
   try {
     await invoke("restore_audio_backup");
     // Recarga completa: la sesión se reconstruye desde el audio restaurado.
-    await openAudioFile(path);
+    if (!(await openAudioFile(path))) {
+      setLyricsStatus(
+        "El audio se restauró, pero no se pudo volver a abrir la canción. Ciérrala y ábrela de nuevo.",
+        "error",
+      );
+      return;
+    }
     const state = await invoke<LyricsState>("lyrics_state");
     lyricsDirty = false;
     applyLyricsState(state);
     setLyricsStatus("Audio restaurado desde el respaldo.", "ok");
   } catch (e) {
+    await reloadAudioSource(position);
     setLyricsStatus(`No se pudo restaurar el respaldo: ${e}`, "error");
   }
 });
@@ -4928,18 +4999,21 @@ el.lyricsClearTimes.addEventListener("click", async () => {
   try {
     const result = await invoke<TagSaveResult>("clear_lyrics_timestamps");
     applyLyricsState(result.state);
+    const warningNote =
+      result.warnings.length > 0 ? ` Avisos: ${result.warnings.join("; ")}.` : "";
     if (await reloadAudioSource(position)) {
       await requestFrame(position, true);
-      setLyricsStatus(
-        result.audio_cleared
-          ? `Tiempos borrados de la letra y del audio. Respaldo: ${result.backup}`
-          : "Tiempos de la letra borrados. El audio no tenía tiempos.",
-        "ok",
-      );
+      const message =
+        (result.audio_cleared
+          ? `Tiempos borrados de la letra y del audio. Respaldo: ${result.backup}.`
+          : "Tiempos de la letra borrados. El audio no tenía tiempos.") + warningNote;
+      const kind = result.warnings.length > 0 ? "info" : "ok";
+      setLyricsStatus(message, kind);
+      if (result.warnings.length > 0) setStatus(message, "info");
     } else {
       const message =
         `Se borraron los tiempos, pero el audio no se pudo recargar. ` +
-        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}`;
+        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}.${warningNote}`;
       setLyricsStatus(message, "error");
       setStatus(message, "error");
     }
@@ -5123,7 +5197,7 @@ el.reset.addEventListener("click", async () => {
 
   // Un autoguardado pendiente escribiría los valores viejos después del
   // reinicio: primero se vacía, y el reinicio manda.
-  await flushSave();
+  if (!(await flushSave())) return;
   if (saving !== null) {
     window.clearTimeout(saving);
     saving = null;

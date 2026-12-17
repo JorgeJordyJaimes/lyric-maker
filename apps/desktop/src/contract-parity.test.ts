@@ -115,15 +115,8 @@ describe("paridad de Params Rust↔TS", () => {
       ...tsShared].filter((f) => !rustShared.has(f))
       .concat([...rustShared].filter((f) => !tsShared.has(f)))
       .sort();
-    // Divergencia vigente y documentada: Rust sincroniza además el ajuste
-    // de portada, los tres valores de composición que manda el manifiesto y
-    // los colores por metadato. Si cambia, este test obliga a decidirlo.
-    expect(symmetric).toEqual([
-      "artwork_fit",
-      "lyric_gap",
-      "lyric_line_height",
-      "lyric_tracking",
-      "meta_overrides",
-    ]);
+    // Ambas listas deben coincidir: un campo compartido que se olvide en un
+    // lado revierte ajustes del usuario al cambiar de formato.
+    expect(symmetric).toEqual([]);
   });
 });

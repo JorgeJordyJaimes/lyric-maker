@@ -24,7 +24,7 @@ use crate::resolve_template_id;
 /// rostro en 9:16 no debe mover la foto del 16:9. `None` cae al valor legado,
 /// que es el que traían los proyectos anteriores.
 pub(crate) fn effective_framing(params: &Params) -> (f32, f32, f32) {
-    if params.format == "vertical" {
+    let (x, y, zoom) = if params.format == "vertical" {
         (
             params.artwork_focus_x,
             params.artwork_focus_y,
@@ -36,7 +36,18 @@ pub(crate) fn effective_framing(params: &Params) -> (f32, f32, f32) {
             params.artwork_h_focus_y.unwrap_or(params.artwork_focus_y),
             params.artwork_h_zoom.unwrap_or(params.artwork_zoom),
         )
-    }
+    };
+    (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), zoom.clamp(1.0, 3.0))
+}
+
+/// Acota los valores que un sidecar viejo o editado pudo dejar fuera de rango.
+pub(crate) fn normalize_params(params: &mut Params) {
+    params.artwork_focus_x = params.artwork_focus_x.clamp(0.0, 1.0);
+    params.artwork_focus_y = params.artwork_focus_y.clamp(0.0, 1.0);
+    params.artwork_zoom = params.artwork_zoom.clamp(1.0, 3.0);
+    params.artwork_h_focus_x = params.artwork_h_focus_x.map(|v| v.clamp(0.0, 1.0));
+    params.artwork_h_focus_y = params.artwork_h_focus_y.map(|v| v.clamp(0.0, 1.0));
+    params.artwork_h_zoom = params.artwork_h_zoom.map(|v| v.clamp(1.0, 3.0));
 }
 
 pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
@@ -812,6 +823,9 @@ pub(crate) fn reset_removed_lyric_params(params: &mut Params, template: &Templat
 }
 
 /// Copia lo que pertenece a la canción y a la identidad, no a la composición.
+///
+/// El interlineado, el aire y el espaciado de letra no se comparten: cada
+/// formato los resuelve desde el manifiesto de su propia plantilla.
 fn share_params(target: &mut Params, source: &Params) {
     target.artwork_path = source.artwork_path.clone();
     target.artwork_none = source.artwork_none;
@@ -826,9 +840,6 @@ fn share_params(target: &mut Params, source: &Params) {
     target.lyric_color = source.lyric_color.clone();
     target.lyric_align = source.lyric_align.clone();
     target.lyric_lines = source.lyric_lines;
-    target.lyric_line_height = source.lyric_line_height;
-    target.lyric_gap = source.lyric_gap;
-    target.lyric_tracking = source.lyric_tracking;
     target.meta_overrides = source.meta_overrides.clone();
     target.family_profiles = source.family_profiles.clone();
 }
@@ -868,6 +879,8 @@ pub(crate) fn ensure_format_profiles(
 
     for (format, snapshot) in profiles.iter_mut() {
         snapshot.params.format = format.clone();
+        snapshot.fps = crate::params::normalize_fps(snapshot.fps);
+        normalize_params(&mut snapshot.params);
         if let Ok(template) =
             kumbia_render::embedded_template(resolve_template_id(&snapshot.params))
         {
@@ -877,6 +890,7 @@ pub(crate) fn ensure_format_profiles(
     }
 
     let mut current_params = params.clone();
+    normalize_params(&mut current_params);
     if let Ok(template) = kumbia_render::embedded_template(resolve_template_id(params)) {
         reset_removed_lyric_params(&mut current_params, &template);
     }
@@ -892,8 +906,9 @@ pub(crate) fn ensure_format_profiles(
         let counterpart = counterpart_template_id(params);
         if let Ok(template) = kumbia_render::embedded_template(&counterpart) {
             let mut other_params = default_params_for(&template, entry.key());
-            share_params(&mut other_params, params);
             reset_removed_lyric_params(&mut other_params, &template);
+            share_params(&mut other_params, params);
+            normalize_params(&mut other_params);
             entry.insert(FormatSnapshot {
                 params: other_params,
                 fps: default_fps(),
