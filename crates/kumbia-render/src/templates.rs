@@ -8,6 +8,25 @@ use serde::Serialize;
 
 use crate::RenderError;
 
+/// Plantilla de la rockola sin letra (R-B). No es una plantilla de canción:
+/// solo se renderiza desde un proyecto rockola con su programación de
+/// segmentos y épocas, por eso queda oculta en el selector de canciones.
+pub const ROCKOLA_TEMPLATE_ID: &str = "ROCKOLA_ARTISTA";
+
+/// Identificador anterior de la plantilla de rockola. Se acepta al cargar un
+/// proyecto rockola viejo, pero no se usa en proyectos nuevos.
+pub const LEGACY_ROCKOLA_TEMPLATE_ID: &str = "RB";
+
+/// Resuelve el identificador de plantilla de un proyecto rockola, aceptando el
+/// nombre anterior para no romper proyectos guardados.
+pub fn rockola_template_id(id: &str) -> &str {
+    if id == LEGACY_ROCKOLA_TEMPLATE_ID {
+        ROCKOLA_TEMPLATE_ID
+    } else {
+        id
+    }
+}
+
 struct TemplateEntry {
     id: &'static str,
     format: &'static str,
@@ -72,6 +91,13 @@ const CATALOG: &[TemplateEntry] = &[
         format: "vertical",
         counterpart: "DISCOGRAFIA_RETRATO",
         manifest: include_str!("../../../templates/DISCOGRAFIA_RETRATO_V/manifest.json"),
+    },
+    // --- Rockola (fase 2): sin letra, solo desde un proyecto rockola --------
+    TemplateEntry {
+        id: ROCKOLA_TEMPLATE_ID,
+        format: "landscape",
+        counterpart: ROCKOLA_TEMPLATE_ID,
+        manifest: include_str!("../../../templates/ROCKOLA_ARTISTA/manifest.json"),
     },
 ];
 
@@ -166,7 +192,7 @@ pub fn template_catalog() -> Vec<TemplateOption> {
                 glossy: t.glossy,
                 panel_gradient: t.panel_gradient,
                 has_artwork_fit: t.param_default("artwork_fit").is_some(),
-                hidden: false,
+                hidden: t.id == ROCKOLA_TEMPLATE_ID,
                 framing: t.framing,
                 fonts: match t.params.get("font").map(|spec| &spec.kind) {
                     Some(kumbia_core::template::ParamKind::Choice { options }) => options.clone(),
@@ -262,8 +288,13 @@ mod tests {
     #[test]
     fn todas_las_plantillas_del_catalogo_son_validas_y_tienen_piel() {
         let catalog = template_catalog();
-        assert_eq!(catalog.len(), 9);
-        assert!(catalog.iter().all(|item| !item.hidden));
+        assert_eq!(catalog.len(), 10);
+        let hidden: Vec<&str> = catalog
+            .iter()
+            .filter(|item| item.hidden)
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(hidden, vec![ROCKOLA_TEMPLATE_ID]);
 
         let mut ids = HashSet::new();
         for item in &catalog {
@@ -272,11 +303,14 @@ mod tests {
             template.validate().expect("el manifiesto debe ser válido");
 
             // Verifica que cada plantilla tenga su contraparte en el otro formato.
-            let pair = embedded_template(&item.counterpart).expect("debe existir contraparte");
-            assert_ne!(
-                pair.format.width >= pair.format.height,
-                template.format.width >= template.format.height
-            );
+            // La rockola es solo 16:9 y no tiene contraparte vertical.
+            if item.id != ROCKOLA_TEMPLATE_ID {
+                let pair = embedded_template(&item.counterpart).expect("debe existir contraparte");
+                assert_ne!(
+                    pair.format.width >= pair.format.height,
+                    template.format.width >= template.format.height
+                );
+            }
 
             // Verifica que la piel carga y tiene board válido.
             let skin = Skin::embedded_for(&template.id);
@@ -510,6 +544,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn la_plantilla_de_rockola_es_su_propia_y_acepta_el_nombre_viejo() {
+        let template = embedded_template(ROCKOLA_TEMPLATE_ID).expect("plantilla de rockola");
+        assert_eq!(template.layout, TemplateLayout::RockolaRb);
+        assert_eq!(
+            rockola_template_id(ROCKOLA_TEMPLATE_ID),
+            ROCKOLA_TEMPLATE_ID
+        );
+        assert_eq!(
+            rockola_template_id(LEGACY_ROCKOLA_TEMPLATE_ID),
+            ROCKOLA_TEMPLATE_ID
+        );
+        let item = template_catalog()
+            .into_iter()
+            .find(|item| item.id == ROCKOLA_TEMPLATE_ID)
+            .expect("la plantilla de rockola está en el catálogo");
+        assert!(item.hidden, "no debe ofrecerse en el selector de canciones");
     }
 
     #[test]

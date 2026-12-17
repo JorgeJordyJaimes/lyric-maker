@@ -279,7 +279,7 @@ mod tests {
                 duration_ms: 600_000,
             },
             template: TemplateRef {
-                id: "RB".into(),
+                id: "ROCKOLA_ARTISTA".into(),
                 params: Default::default(),
             },
             render: RenderSpec::default(),

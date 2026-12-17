@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "id": "ROCKOLA_ARTISTA",
+  "name": "Rockola · Artista e índice",
+  "version": "0.1.0",
+  "checksum": "",
+  "family": "lyrics",
+  "format": {
+    "width": 1920,
+    "height": 1080,
+    "fps": [
+      30
+    ]
+  },
+  "layout": "rockola_rb",
+  "note": false,
+  "sticker": false,
+  "artwork_style": "bleed",
+  "regions": {
+    "artist_photo": {
+      "x": 0,
+      "y": 0,
+      "w": 1,
+      "h": 0.893
+    },
+    "name": {
+      "x": 0.035,
+      "y": 0.63,
+      "w": 0.58,
+      "h": 0.09
+    },
+    "era": {
+      "x": 0.037,
+      "y": 0.735,
+      "w": 0.4,
+      "h": 0.045
+    },
+    "index": {
+      "x": 0.615,
+      "y": 0.085,
+      "w": 0.357,
+      "h": 0.435
+    },
+    "mosaic": {
+      "x": 0.615,
+      "y": 0.54,
+      "w": 0.357,
+      "h": 0.325
+    },
+    "player": {
+      "x": 0,
+      "y": 0.893,
+      "w": 1,
+      "h": 0.107
+    }
+  },
+  "params": {
+    "font": {
+      "kind": {
+        "type": "choice",
+        "options": [
+          "sora",
+          "manrope",
+          "space_grotesk",
+          "dmsans"
+        ]
+      },
+      "default": "sora",
+      "label": "Tipografía"
+    },
+    "rockola_fade_ms": {
+      "kind": {
+        "type": "number",
+        "min": 0,
+        "max": 1500
+      },
+      "default": 600,
+      "label": "Fundido entre fotos y temas (ms)"
+    }
+  },
+  "safe_area": {
+    "top": 0,
+    "right": 0,
+    "bottom": 0.06,
+    "left": 0
+  },
+  "fonts": [
+    "display",
+    "lyric"
+  ],
+  "skin": {
+    "board": "layers/board.svg",
+    "fonts": {
+      "display": "../LYRICS_BASE/fonts/SpaceGrotesk-Bold.ttf",
+      "lyric": "../LYRICS_BASE/fonts/Sora-SemiBold.ttf"
+    }
+  }
+}

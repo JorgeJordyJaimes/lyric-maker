@@ -104,7 +104,7 @@ impl RenderSpec {
 /// Identificador y parámetros de la plantilla elegida.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateRef {
-    /// Identificador de la plantilla (`T1`, `T2`, `T3`, `RA`, `RB`, `RC`).
+    /// Identificador de la plantilla (p. ej. `LYRICS_H_DER`, `ROCKOLA_ARTISTA`).
     pub id: String,
     /// Parámetros expuestos, ya resueltos. Lo que no esté acá usa el valor por
     /// defecto declarado en el manifiesto.

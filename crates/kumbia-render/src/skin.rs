@@ -27,6 +27,11 @@ const EDITORIAL_DISPLAY_FONT: &[u8] =
 const EDITORIAL_LYRIC_FONT: &[u8] =
     include_bytes!("../../../templates/EDITORIAL_BASE/fonts/Montserrat-Medium.ttf");
 
+/// Fondo de la rockola sin foto: azul grisáceo liso, como el fondo de la
+/// referencia. La foto del cantante cubre este tablero en cuanto hay cue o
+/// foto de segmento; nunca se ve un collage ni un marco chicha.
+const ROCKOLA_BOARD: &str = include_str!("../../../templates/ROCKOLA_ARTISTA/layers/board.svg");
+
 const DEFAULT_STICKER: &str =
     include_str!("../../../templates/LYRICS_BASE/layers/sticker-letra.svg");
 const DEFAULT_NOTE: &str = include_str!("../../../templates/LYRICS_BASE/layers/note.svg");
@@ -66,6 +71,18 @@ impl Skin {
     /// Permite que la app de escritorio empaquete todas las plantillas dentro
     /// del binario sin perder la pizarra propia de cada diseño.
     pub fn embedded_for(template_id: &str) -> Self {
+        if template_id == crate::templates::ROCKOLA_TEMPLATE_ID {
+            // La referencia de la rockola es una interfaz limpia sobre la foto:
+            // sin collage, sin marco y sin wordmark de esquina.
+            let mut skin = Self::embedded();
+            skin.board_svg = ROCKOLA_BOARD.to_string();
+            skin.wordmark_png = None;
+            skin.note_svg = None;
+            skin.sticker_svg = None;
+            skin.display_font = LYRICS_DISPLAY_FONT.to_vec();
+            skin.lyric_font = LYRICS_LYRIC_FONT.to_vec();
+            return skin;
+        }
         if matches!(
             template_id,
             "EDITORIAL_H"

@@ -1055,8 +1055,8 @@ fn rockola_read_images(project: &RockolaProject, base: &std::path::Path) -> Rock
 }
 
 fn rockola_template(project: &RockolaProject) -> Result<Template, String> {
-    let mut template =
-        kumbia_render::embedded_template(&project.template.id).map_err(|e| e.to_string())?;
+    let template_id = kumbia_render::rockola_template_id(&project.template.id);
+    let mut template = kumbia_render::embedded_template(template_id).map_err(|e| e.to_string())?;
     for (key, value) in &project.template.params {
         if let Some(spec) = template.params.get_mut(key) {
             spec.default = value.clone();
@@ -1102,7 +1102,8 @@ fn build_rockola_preview(
     width: u32,
 ) -> Result<(Renderer, Vec<String>), String> {
     let template = rockola_template(project)?;
-    let skin = Skin::embedded_for(&project.template.id);
+    let template_id = kumbia_render::rockola_template_id(&project.template.id);
+    let skin = Skin::embedded_for(template_id);
     let spec = RenderSpec {
         width,
         height: (width * 9 / 16).max(1),
@@ -1223,7 +1224,7 @@ async fn new_rockola_project(
                 duration_ms: info.duration_ms,
             },
             template: TemplateRef {
-                id: "RB".into(),
+                id: kumbia_render::ROCKOLA_TEMPLATE_ID.into(),
                 params: Default::default(),
             },
             render: RenderSpec {
@@ -2932,12 +2933,14 @@ mod tests {
             }
         }
         let catalog = kumbia_render::template_catalog();
-        assert_eq!(
-            catalog.len(),
-            9,
-            "el catálogo solo conserva las otras familias"
-        );
+        assert_eq!(catalog.len(), 10, "las 9 de canción más la de rockola");
         assert!(catalog.iter().all(|item| item.family != "chicha"));
+        let rockola = catalog
+            .iter()
+            .find(|item| item.id == kumbia_render::ROCKOLA_TEMPLATE_ID)
+            .expect("la plantilla de rockola debe existir");
+        assert!(rockola.hidden, "la rockola no se ofrece en canciones");
+        assert_eq!(rockola.family, "lyrics");
         assert!(catalog.iter().all(|item| item.id != "RB"));
     }
 
@@ -4031,7 +4034,7 @@ mod tests {
                 duration_ms: 1_000,
             },
             template: TemplateRef {
-                id: "RB".into(),
+                id: kumbia_render::ROCKOLA_TEMPLATE_ID.into(),
                 params: Default::default(),
             },
             render: RenderSpec {
@@ -4099,7 +4102,7 @@ mod tests {
                 duration_ms: 1_000,
             },
             template: TemplateRef {
-                id: "RB".into(),
+                id: kumbia_render::ROCKOLA_TEMPLATE_ID.into(),
                 params: Default::default(),
             },
             render: RenderSpec {

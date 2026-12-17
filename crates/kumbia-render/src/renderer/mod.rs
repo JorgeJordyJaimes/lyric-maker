@@ -329,7 +329,7 @@ pub struct Renderer {
     cover_region: Option<Pixels>,
     /// Programación rockola (segmentos + cues de foto) ya rasterizada.
     rockola: Option<RockolaState>,
-    /// Regiones de la plantilla rockola sin letra (RB).
+    /// Regiones de la plantilla rockola sin letra (`ROCKOLA_ARTISTA`).
     rb_photo_region: Option<Pixels>,
     rb_name_region: Option<Pixels>,
     rb_era_region: Option<Pixels>,
@@ -485,7 +485,7 @@ impl Renderer {
             .validate()
             .map_err(|e| RenderError::InvalidTemplate(e.to_string()))?;
 
-        // La rockola sin letra (RB) no tiene regiones lyric/progress: su
+        // La rockola sin letra (`ROCKOLA_ARTISTA`) no tiene regiones lyric/progress: su
         // composición no pasa por la máquina de letra ni por la barra clásica.
         // El placeholder solo existe para no arrastrar Option por el resto del
         // constructor; compose ramifica antes de tocarlas.
@@ -1254,7 +1254,7 @@ impl Renderer {
         Some(stage)
     }
 
-    /// Compone un fotograma RB: foto de época/fallback con fundido en los
+    /// Compone un fotograma de la rockola: foto de época/fallback con fundido en los
     /// bordes, nombre y época, índice, mosaico y reproductor. La letra no
     /// existe en esta plantilla; el índice es su única lista.
     fn compose_rockola(&mut self, t_ms: i64) -> &Raster {

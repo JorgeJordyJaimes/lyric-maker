@@ -36,7 +36,7 @@ COMANDOS:
         --out <ruta>         Archivo de salida (por defecto out/render.mp4)
         --template <ruta>    Manifiesto de plantilla (por defecto templates/LYRICS_H_DER/manifest.json)
     render-rockola <proyecto.kumbia-rockola.json> [opciones]
-                             Renderiza una rockola (plantilla RB, sin letra)
+                             Renderiza una rockola (plantilla ROCKOLA_ARTISTA, sin letra)
         --from <seg>         Segundo del maestro donde empieza (por defecto 0)
         --seconds <n>        Duración del extracto (por defecto el resto)
         --out <ruta>         Archivo de salida (por defecto junto al proyecto)
@@ -647,7 +647,8 @@ fn cmd_render_rockola(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let mut template = match kumbia_render::embedded_template(&project.template.id) {
+    let template_id = kumbia_render::rockola_template_id(&project.template.id);
+    let mut template = match kumbia_render::embedded_template(template_id) {
         Ok(t) => t,
         Err(e) => {
             eprintln!("error: {e}");
@@ -659,7 +660,7 @@ fn cmd_render_rockola(args: &[String]) -> ExitCode {
             spec.default = value.clone();
         }
     }
-    let skin = kumbia_render::Skin::embedded_for(&project.template.id);
+    let skin = kumbia_render::Skin::embedded_for(template_id);
 
     let duration_ms = project.audio.duration_ms;
     let from_ms = (from_s * 1000.0) as i64;
