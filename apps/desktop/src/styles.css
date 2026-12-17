@@ -1,14 +1,15 @@
 /*
- * Sistema visual «Estudio cálido» — identidad de la aplicación.
+ * Sistema visual «Neón eléctrico» — identidad de la aplicación.
  *
- * Dirección: negro y grises neutros en oscuro (crema cálida en claro), con
- * un único acento ámbar-señal para acciones, selección y foco. Nada de
- * colores por pantalla: todo sale de estos tokens. El tema claro vive en
- * el bloque `[data-theme="light"]` y solo redefine valores.
+ * Dirección: superficies oscuras frías con acento morado eléctrico y apoyo
+ * cian/lima para estados y detalles; en claro, superficies limpias y acentos
+ * profundizados para conservar el contraste. Nada de colores por pantalla:
+ * todo sale de estos tokens. El tema claro vive en el bloque
+ * `[data-theme="light"]` y solo redefine valores.
  *
  *   --bg / --board / --inset   superficies (de más fondo a más hundida)
  *   --accent                   acción principal, activo, foco, relleno
- *   --accent-text              el ámbar cuando funciona como texto
+ *   --accent-text              el acento cuando funciona como texto
  *   --ok / --warn / --err      semánticos (guardado, avisos, errores)
  *   --text / --label / --muted textos (titular / controles / secundario)
  *
@@ -52,34 +53,47 @@
   /* Controles nativos (desplegables, barras de desplazamiento) en oscuro. */
   color-scheme: dark;
 
-  --bg: #0f0f10;
-  --bg-raise: #17171a;
-  --board: #1c1c1f;
-  --board-2: #26262a;
-  --board-3: #303036;
-  --inset: #131316;
-  --line: #2e2e33;
-  --line-strong: #45454e;
+  --bg: #080808;
+  --bg-raise: #101013;
+  --board: #141414;
+  --board-2: #1e1e24;
+  --board-3: #2a2a32;
+  --inset: #0d0d10;
+  --line: #282830;
+  --line-strong: #3f3f4c;
 
-  --text: #f4f4f2;
-  --label: #d8d8d6;
-  --muted: #9c9c9e;
-  --faint: #8a8a8e;
+  --text: #f4f4f6;
+  --label: #d4d4dc;
+  --muted: #9a9aa6;
+  --faint: #7c7c8a;
+  --danger-text: #ffd6d6;
 
-  --accent: #ff9e45;
-  --accent-hover: #ffb066;
-  --accent-ink: #2a1503;
-  /* Ámbar como texto: en oscuro es el acento; en claro se oscurece para AA. */
-  --accent-text: #ff9e45;
-  --accent-soft: rgba(255, 158, 69, 0.14);
-  --accent-ring: rgba(255, 158, 69, 0.32);
-  --matte: #0a0a0b;
-  --danger-text: #ffd9d4;
+  --accent: #9b5cff;
+  --accent-hover: #ad75ff;
+  --accent-ink: #120824;
+  /* Morado como texto: claro sobre superficies oscuras para AA. */
+  --accent-text: #b482ff;
+  --accent-soft: rgba(155, 92, 255, 0.16);
+  --accent-soft-hover: rgba(155, 92, 255, 0.24);
+  --accent-ring: rgba(155, 92, 255, 0.36);
+  --matte: #060607;
 
-  --ok: #8fce62;
-  --warn: #e5b83e;
-  --err: #e5534b;
-  --err-soft: rgba(229, 83, 75, 0.16);
+  --ok: #6ee7b7;
+  --warn: #facc15;
+  --err: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.15);
+
+  /* Controles y overlays adaptativos por tema. */
+  --scrollbar-thumb: #3f3f4c;
+  --scrollbar-thumb-hover: #5c5c6e;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239A9AA6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --range-thumb-bg: #f4f4f6;
+  --range-thumb-border: #9b5cff;
+  --range-thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  --switch-knob: #f4f4f6;
+  --switch-knob-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --scrim: rgba(4, 4, 8, 0.76);
+  --logo-handle-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
 
   --font-ui: "KumbiaUI", "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -88,42 +102,57 @@
   --r-md: 10px;
   --r-lg: 14px;
   --r-xl: 18px;
-  --shadow-panel: 0 18px 50px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.4);
+  --shadow-panel: 0 18px 50px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 /* --- tema claro -----------------------------------------------------------
-   Mismo sistema, valores diurnos: cremas cálidas, tinta marrón y el ámbar
-   de relleno intacto; solo cambia donde el color funciona como texto o
-   sobre superficies claras (`--accent-text`, semánticos oscurecidos). */
+   Mismo sistema, valores diurnos: superficies limpias y acentos profundizados
+   para conservar el carácter eléctrico sin perder contraste AA. El marco de
+   previsualización sigue oscuro (`--matte`) para destacar el contenido. */
 [data-theme="light"] {
   color-scheme: light;
 
-  --bg: #f3ede3;
-  --bg-raise: #fbf7ef;
-  --board: #fffdf8;
-  --board-2: #f4eddf;
-  --board-3: #ebe0cb;
-  --inset: #f1e9d9;
-  --line: #d8c9ae;
-  --line-strong: #b49b78;
+  --bg: #f2f3f5;
+  --bg-raise: #f8f9fb;
+  --board: #ffffff;
+  --board-2: #eceef2;
+  --board-3: #e2e5ec;
+  --inset: #eef0f4;
+  --matte: #141418;
+  --line: #d4d8e2;
+  --line-strong: #b0b7c6;
 
-  --text: #2b2118;
-  --label: #574a37;
-  --muted: #6e5f4a;
-  --faint: #7e6e56;
+  --text: #111827;
+  --label: #374151;
+  --muted: #4b5563;
+  --faint: #6b7280;
+  --danger-text: #7f1d1d;
 
-  --accent-text: #9a4d00;
-  --accent-soft: rgba(255, 158, 69, 0.18);
-  --accent-ring: rgba(255, 158, 69, 0.4);
-  --matte: #241c14;
-  --danger-text: #7a1d16;
+  --accent: #6e2bf5;
+  --accent-hover: #5b1ee0;
+  --accent-ink: #ffffff;
+  --accent-text: #5b1ee0;
+  --accent-soft: rgba(110, 43, 245, 0.12);
+  --accent-soft-hover: rgba(110, 43, 245, 0.18);
+  --accent-ring: rgba(110, 43, 245, 0.28);
 
-  --ok: #3f7a1e;
-  --warn: #8a6508;
-  --err: #c22318;
-  --err-soft: rgba(194, 35, 24, 0.1);
+  --ok: #15803d;
+  --warn: #a16207;
+  --err: #b91c1c;
+  --err-soft: rgba(185, 28, 28, 0.1);
 
-  --shadow-panel: 0 18px 50px rgba(90, 64, 32, 0.18), 0 2px 10px rgba(90, 64, 32, 0.12);
+  --scrollbar-thumb: #b0b7c6;
+  --scrollbar-thumb-hover: #8e98aa;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234B5563' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --range-thumb-bg: #ffffff;
+  --range-thumb-border: #6e2bf5;
+  --range-thumb-shadow: 0 1px 4px rgba(17, 24, 39, 0.25);
+  --switch-knob: #374151;
+  --switch-knob-shadow: 0 1px 2px rgba(17, 24, 39, 0.25);
+  --scrim: rgba(17, 24, 39, 0.42);
+  --logo-handle-shadow: 0 0 0 1px rgba(17, 24, 39, 0.35), 0 2px 8px rgba(17, 24, 39, 0.18);
+
+  --shadow-panel: 0 18px 50px rgba(17, 24, 39, 0.1), 0 2px 10px rgba(17, 24, 39, 0.06);
 }
 
 * {
@@ -181,7 +210,7 @@ body {
   color: var(--text);
 }
 
-/* Marca de la casa: cuadrado ámbar junto al título. */
+/* Marca de la casa: cuadrado del acento junto al título. */
 .topbar h1::before {
   content: "";
   display: inline-block;
@@ -387,7 +416,7 @@ body {
 }
 
 /* --- deslizadores --------------------------------------------------------- */
-/* Rehechos: pista fina con relleno ámbar hasta el valor (`--fill`, lo fija
+/* Rehechos: pista fina con relleno del acento hasta el valor (`--fill`, lo fija
    JS en cada actualización) y pulgar circular con anillo. WebView2 es
    Chromium: los pseudo-elementos webkit son el camino soportado. */
 
@@ -418,9 +447,9 @@ input[type="range"]::-webkit-slider-thumb {
   height: 15px;
   margin-top: -5.5px;
   border-radius: 50%;
-  background: #ffffff;
-  border: 2px solid var(--accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  background: var(--range-thumb-bg);
+  border: 2px solid var(--range-thumb-border);
+  box-shadow: var(--range-thumb-shadow);
 }
 
 input[type="range"]:focus-visible {
@@ -430,7 +459,7 @@ input[type="range"]:focus-visible {
 input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow:
     0 0 0 4px var(--accent-ring),
-    0 1px 4px rgba(0, 0, 0, 0.5);
+    var(--range-thumb-shadow);
 }
 
 input[type="range"]:disabled {
@@ -440,7 +469,7 @@ input[type="range"]:disabled {
 
 /* Barra de parámetro: nombre, valor editable y restablecer a fábrica.
    El valor numérico manda; la diferencia con el valor por defecto va en
-   el tooltip y en el borde ámbar cuando el control está modificado. */
+   el tooltip y en el borde del acento cuando el control está modificado. */
 .range-head {
   display: flex;
   align-items: center;
@@ -545,7 +574,7 @@ input[type="range"]:disabled {
   overflow: hidden;
 }
 
-/* Pestañas segmentadas: pastilla única con la activa en ámbar. */
+/* Pestañas segmentadas: pastilla única con la activa en el acento. */
 .tabs {
   flex: none;
   display: flex;
@@ -619,7 +648,7 @@ input[type="range"]:disabled {
   overflow-y: auto;
   padding: 10px 14px 8px;
   scrollbar-width: thin;
-  scrollbar-color: #44444a transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .tabpanels::-webkit-scrollbar {
@@ -627,12 +656,12 @@ input[type="range"]:disabled {
 }
 
 .tabpanels::-webkit-scrollbar-thumb {
-  background: #44444a;
+  background: var(--scrollbar-thumb);
   border-radius: 99px;
 }
 
 .tabpanels::-webkit-scrollbar-thumb:hover {
-  background: #5c5c64;
+  background: var(--scrollbar-thumb-hover);
 }
 
 .tabpanels::-webkit-scrollbar-track {
@@ -704,7 +733,7 @@ input[type="range"]:disabled {
 }
 
 .panel-section[open] > summary:hover {
-  background: rgba(255, 158, 69, 0.2);
+  background: var(--accent-soft-hover);
 }
 
 .panel-section > summary:focus-visible {
@@ -879,7 +908,7 @@ select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 30px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239C9C9E' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right 11px center;
   cursor: pointer;
@@ -923,7 +952,7 @@ input[type="color"]::-webkit-color-swatch {
 }
 
 /* Interruptores del inspector: la casilla se lee como un switch y su
-   estado encendido se reconoce por el fondo ámbar, sin cambiar el control
+   estado encendido se reconoce por el fondo del acento, sin cambiar el control
    nativo (sigue siendo una casilla accesible por teclado). */
 .panel-body input[type="checkbox"] {
   appearance: none;
@@ -949,7 +978,8 @@ input[type="color"]::-webkit-color-swatch {
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: #f5f5f3;
+  background: var(--switch-knob);
+  box-shadow: var(--switch-knob-shadow);
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
@@ -961,6 +991,7 @@ input[type="color"]::-webkit-color-swatch {
 .panel-body input[type="checkbox"]:checked::after {
   transform: translateX(14px);
   background: var(--accent-ink);
+  box-shadow: none;
 }
 
 .panel-body input[type="checkbox"]:focus-visible {
@@ -1201,7 +1232,7 @@ button.icon:hover {
   cursor: grab;
   touch-action: none;
   background: var(--accent-soft);
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--logo-handle-shadow);
 }
 
 .logo-handle:active {
@@ -1218,7 +1249,7 @@ button.icon:hover {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(10, 8, 6, 0.74);
+  background: var(--scrim);
   backdrop-filter: blur(6px);
 }
 
@@ -1235,7 +1266,7 @@ button.icon:hover {
   box-shadow: var(--shadow-panel);
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #44444a transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .modal-head,
@@ -1292,7 +1323,7 @@ button.icon:hover {
   max-height: 46vh;
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: #44444a transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .close-gaps-row {
@@ -1396,7 +1427,7 @@ button.icon:hover {
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   scrollbar-width: thin;
-  scrollbar-color: #44444a transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .lyric-row {
