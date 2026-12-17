@@ -263,25 +263,53 @@ function ensureExportAudio(): AudioContext | null {
   }
 }
 
-/** Campana breve al terminar la exportación; vale para cualquier plantilla. */
+/** Aviso contundente al terminar la exportación; vale para cualquier plantilla. */
 function playExportDoneSound() {
   const ctx = ensureExportAudio();
   if (!ctx) return;
-  const start = ctx.currentTime + 0.02;
-  for (const [offset, frequency, duration] of [
-    [0, 880, 0.16],
-    [0.14, 1318.5, 0.34],
+  const now = ctx.currentTime + 0.02;
+
+  // Compresor y ganancia maestra: suena fuerte sin saturar ni distorsionar.
+  const master = ctx.createGain();
+  master.gain.value = 0.85;
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.knee.value = 10;
+  limiter.ratio.value = 10;
+  limiter.attack.value = 0.002;
+  limiter.release.value = 0.18;
+  master.connect(limiter).connect(ctx.destination);
+
+  // Golpe grave inicial para que el final se perciba incluso con volumen bajo.
+  const thump = ctx.createOscillator();
+  const thumpGain = ctx.createGain();
+  thump.type = "sine";
+  thump.frequency.setValueAtTime(190, now);
+  thump.frequency.exponentialRampToValueAtTime(70, now + 0.16);
+  thumpGain.gain.setValueAtTime(0.0001, now);
+  thumpGain.gain.exponentialRampToValueAtTime(0.55, now + 0.012);
+  thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+  thump.connect(thumpGain).connect(master);
+  thump.start(now);
+  thump.stop(now + 0.24);
+
+  // Dos notas con cuerpo (triángulo) y brillo (seno), más presentes que la campana anterior.
+  for (const [offset, frequency, duration, level, type] of [
+    [0, 660, 0.24, 0.42, "triangle"],
+    [0, 1320, 0.22, 0.18, "sine"],
+    [0.13, 990, 0.44, 0.46, "triangle"],
+    [0.13, 1980, 0.38, 0.16, "sine"],
   ] as const) {
     const oscillator = ctx.createOscillator();
     const gain = ctx.createGain();
-    oscillator.type = "sine";
+    oscillator.type = type;
     oscillator.frequency.value = frequency;
-    const begin = start + offset;
+    const begin = now + offset;
     const end = begin + duration;
     gain.gain.setValueAtTime(0.0001, begin);
-    gain.gain.exponentialRampToValueAtTime(0.16, begin + 0.02);
+    gain.gain.exponentialRampToValueAtTime(level, begin + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
-    oscillator.connect(gain).connect(ctx.destination);
+    oscillator.connect(gain).connect(master);
     oscillator.start(begin);
     oscillator.stop(end + 0.02);
   }
