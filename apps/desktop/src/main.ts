@@ -1,7 +1,6 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { confirm as confirmDialog, open, save } from "@tauri-apps/plugin-dialog";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -90,7 +89,13 @@ const tabPanels = {
 /** Pestaña activa: se recuerda durante la sesión y no se persiste. */
 let activeTab: TabName = "cancion";
 
+/** Documento activo en la ventana: una canción con letra o una rockola. */
+type AppMode = "song" | "rockola";
+let mode: AppMode = "song";
+
 function showTab(name: TabName) {
+  // En modo rockola las pestañas de canción quedan fuera de servicio.
+  if (mode === "rockola" && name !== "rockola") return;
   activeTab = name;
   for (const tab of TAB_NAMES) {
     const selected = tab === name;
@@ -116,9 +121,11 @@ document.querySelector<HTMLElement>(".tabs")?.addEventListener("keydown", (event
   }
   if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
   event.preventDefault();
+  const available = TAB_NAMES.filter((tab) => !tabButtons[tab].disabled);
+  if (available.length <= 1) return;
   const step = event.key === "ArrowRight" ? 1 : -1;
-  const index = TAB_NAMES.indexOf(activeTab);
-  const next = TAB_NAMES[(index + step + TAB_NAMES.length) % TAB_NAMES.length];
+  const index = Math.max(0, available.indexOf(activeTab));
+  const next = available[(index + step + available.length) % available.length];
   showTab(next);
   tabButtons[next].focus();
 });
@@ -816,7 +823,30 @@ function setStatus(text: string, kind: "info" | "error" | "ok" = "info") {
 
 function updateExportEnabled() {
   el.export.disabled =
-    !project || !project.has_lyrics || project.synced === 0 || !ffmpegOk;
+    mode === "rockola" ||
+    !project ||
+    !project.has_lyrics ||
+    project.synced === 0 ||
+    !ffmpegOk;
+}
+
+/**
+ * Refleja el modo activo en pestañas y acciones: en rockola las pestañas de
+ * canción no se pueden usar y sus botones quedan deshabilitados; en canción
+ * todo depende de que haya un proyecto abierto y no se esté exportando.
+ */
+function syncModeControls() {
+  const rockolaMode = mode === "rockola";
+  const songReady = !rockolaMode && project !== null;
+  for (const tab of TAB_NAMES) {
+    tabButtons[tab].disabled = rockolaMode && tab !== "rockola";
+  }
+  el.reset.disabled = !songReady || exporting;
+  el.lyricsOpen.disabled = !songReady || exporting;
+  el.fromNow.disabled = !songReady;
+  el.toNow.disabled = !songReady;
+  if (!songReady) el.export.disabled = true;
+  else updateExportEnabled();
 }
 
 function readPreviewQuality(): PreviewQuality {
@@ -962,8 +992,12 @@ function syncOverlayVideo(
 /** Muestra el video del cierre cuando el cabezal entra en su ventana. */
 function syncEndScreenPreview(tMs: number) {
   const params = project?.params;
-  if (!params || subscribeUrl === null && tiktokUrl === null) {
-    el.endOverlay.classList.add("hidden");
+  if (!params || (subscribeUrl === null && tiktokUrl === null)) {
+    if (!el.endOverlay.classList.contains("hidden")) {
+      el.endOverlay.classList.add("hidden");
+      syncOverlayVideo(el.endTiktokVideo, false, 0);
+      syncOverlayVideo(el.endSubscribeVideo, false, 0);
+    }
     return;
   }
   positionEndOverlay();
@@ -1031,6 +1065,7 @@ function syncEndScreenPreview(tMs: number) {
 /** Pide el fotograma del cabezal. Si `force` es true y hay uno en vuelo, encola el último. */
 async function requestFrame(t: number, force = false) {
   syncEndScreenPreview(t);
+  if (!rockola && !project) return;
   if (inFlight) {
     if (force) pendingFrame = t;
     return;
@@ -1362,7 +1397,8 @@ function saveNow(): Promise<boolean> {
 
 /** Ejecuta una escritura. Devuelve si salió bien. */
 async function doSaveNow(): Promise<boolean> {
-  if (!project) return false;
+  const target = project;
+  if (!target) return false;
   const params: Params = currentParams();
   const meta = readMeta();
   const fps = Number(el.pFps.value);
@@ -1374,6 +1410,9 @@ async function doSaveNow(): Promise<boolean> {
       fps,
       formatProfiles,
     });
+    // Otra canción o la rockola reemplazó el proyecto mientras se guardaba:
+    // el resultado viejo no debe pisar la ventana actual.
+    if (project !== target) return false;
     project.params = params;
     project.meta = meta;
     project.fps = fps;
@@ -1806,8 +1845,15 @@ function clipEndMs(): number {
   return Math.max(1, Math.min(project.duration_ms, Math.round(seconds * 1000)));
 }
 
+/** Duración del documento activo (canción o rockola), en milisegundos. */
+function activeDurationMs(): number {
+  if (rockola) return rockola.project.audio.duration_ms;
+  return project?.duration_ms ?? 0;
+}
+
 /** Rango del clip que se está previsualizando, en milisegundos. */
 function clipRangeMs(): { start: number; end: number } {
+  if (rockola) return { start: 0, end: rockola.project.audio.duration_ms };
   if (!project) return { start: 0, end: 0 };
   const vertical = el.pFormat.value === "vertical";
   const fromS = vertical ? Number(el.from.value) : 0;
@@ -1860,7 +1906,7 @@ function stopPlayback() {
   // Al pausar se recupera la resolución completa. `force` es obligatorio:
   // durante el play casi siempre hay un fotograma en vuelo y, sin él, la
   // petición se descarta y la pausa se queda en 960 px.
-  void requestFrame(Number(el.scrub.value), true);
+  if (project || rockola) void requestFrame(Number(el.scrub.value), true);
 }
 
 let scrubbing = false;
@@ -1872,7 +1918,7 @@ window.addEventListener("pointerup", () => {
 });
 
 function startPlayback() {
-  if (!project) return;
+  if (!project && !rockola) return;
   const range = clipRangeMs();
   const current = Number(el.scrub.value);
   if (current >= range.end - 100 || current < range.start) {
@@ -1921,8 +1967,9 @@ function startPlayback() {
     if (!playing) return;
     let t = currentTimeMs();
 
-    if (project && t >= project.duration_ms) {
-      t = project.duration_ms;
+    const duration = activeDurationMs();
+    if (duration > 0 && t >= duration) {
+      t = duration;
       stopPlayback();
     }
 
@@ -2109,10 +2156,46 @@ function collectRockola(): RockolaProject | null {
   return project;
 }
 
+/** Deja el panel de rockola vacío, como al arrancar. */
+function clearRockolaPanel() {
+  el.rockolaStatus.textContent = "Sin proyecto rockola cargado.";
+  el.rockolaSegments.replaceChildren();
+  el.rockolaCues.replaceChildren();
+  el.rockolaSave.disabled = true;
+  el.rockolaExport.disabled = true;
+  el.rockolaAddSegment.disabled = true;
+  el.rockolaAddCue.disabled = true;
+}
+
 function enterRockola(view: RockolaView) {
+  if (saving !== null) {
+    window.clearTimeout(saving);
+    saving = null;
+  }
+  // Canción y rockola no conviven en la ventana: al entrar en una se suelta
+  // el proyecto de la otra para que cabezal, cierre y controles no queden
+  // apuntando al documento anterior.
+  project = null;
   rockola = view;
+  mode = "rockola";
+  frameRequest += 1;
+  wordmarkPreviewToken += 1;
+  pendingFrame = null;
+  if (adjustingLogo) {
+    adjustingLogo = false;
+    logoHandle?.classList.add("hidden");
+    if (logoBtn) logoBtn.textContent = "Ajustar logotipo…";
+  }
+  lastOut = null;
+  el.open.classList.add("hidden");
+  el.cancel.classList.add("hidden");
+  el.scrub.value = "0";
   stopPlayback();
-  const name = view.path.split(/[\\/]/).pop() ?? view.audio_path.split(/[\\/]/).pop() ?? "rockola";
+  syncModeControls();
+  const name =
+    view.path.split(/[\\/]/).pop() ||
+    view.audio_path.split(/[\\/]/).pop() ||
+    "rockola";
   el.file.textContent = `${name} · Rockola`;
   el.empty.classList.add("hidden");
   audio.src = convertFileSrc(view.audio_path);
@@ -2330,7 +2413,18 @@ el.pick.addEventListener("click", async () => {
 });
 
 async function openAudioFile(path: string) {
+  if (saving !== null) {
+    window.clearTimeout(saving);
+    saving = null;
+  }
   rockola = null;
+  clearRockolaPanel();
+  mode = "song";
+  frameRequest += 1;
+  wordmarkPreviewToken += 1;
+  pendingFrame = null;
+  syncModeControls();
+  if (activeTab === "rockola") showTab("cancion");
   stopPlayback();
   el.file.textContent = path.split(/[\\/]/).pop() ?? path;
   el.empty.textContent = "Leyendo…";
@@ -2350,9 +2444,7 @@ async function openAudioFile(path: string) {
 
     el.play.disabled = false;
     el.stop.disabled = false;
-    el.reset.disabled = false;
-    el.lyricsOpen.disabled = false;
-    updateExportEnabled();
+    syncModeControls();
 
     // Fuente de audio de la previsualización.
     audio.src = convertFileSrc(path);
@@ -2376,7 +2468,7 @@ async function openAudioFile(path: string) {
     setRangeFill(el.scrub);
     el.time.textContent = mmss(start);
 
-    await requestFrame(start);
+    await requestFrame(start, true);
     if (view.sidecar_warning) {
       // El proyecto guardado junto al audio no se pudo leer: avisa en la
       // barra de estado (hay una copia .bak resguardada por el backend).
@@ -2390,6 +2482,7 @@ async function openAudioFile(path: string) {
   } catch (e) {
     el.empty.textContent = "No se pudo abrir";
     el.empty.classList.remove("hidden");
+    syncModeControls();
     setStatus(`Error: ${e}`, "error");
   }
 }
@@ -2881,7 +2974,7 @@ el.resetFraming.addEventListener("click", () => {
 
 let resizeTimer: number | null = null;
 window.addEventListener("resize", () => {
-  if (!project) return;
+  if (!project && !rockola) return;
   if (resizeTimer !== null) window.clearTimeout(resizeTimer);
   resizeTimer = window.setTimeout(() => {
     resizeTimer = null;
@@ -3018,9 +3111,7 @@ el.export.addEventListener("click", async () => {
   } finally {
     exporting = false;
     el.pick.disabled = false;
-    el.reset.disabled = !project;
-    el.lyricsOpen.disabled = !project;
-    updateExportEnabled();
+    syncModeControls();
     el.cancel.classList.add("hidden");
   }
 });
@@ -3037,7 +3128,7 @@ el.cancel.addEventListener("click", async () => {
 el.open.addEventListener("click", async () => {
   if (!lastOut) return;
   try {
-    await openPath(lastOut);
+    await invoke("open_exported_file", { path: lastOut });
   } catch (e) {
     setStatus(`No se pudo abrir el video: ${e}`, "error");
   }
@@ -3069,7 +3160,7 @@ void listen<{ done: number; total: number }>("export-progress", (event) => {
 
 window.addEventListener("keydown", (event) => {
   if (!el.lyricsModal.classList.contains("hidden")) return;
-  if (event.code !== "Space" || !project) return;
+  if (event.code !== "Space" || (!project && !rockola)) return;
   // Mantener la tecla pulsada no debe alternar play/pause al ritmo del
   // autorepeat del teclado, con el audio entrecortándose.
   if (event.repeat) return;

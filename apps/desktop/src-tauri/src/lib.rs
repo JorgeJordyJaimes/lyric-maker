@@ -1854,6 +1854,88 @@ async fn apply_params(
 /// Conserva canción, letra, formato y diseño; reinicia estilos, ficha, portada,
 /// encuadre, fps y la posición manual del logo de esa plantilla. Los metadatos
 /// vuelven a los tags del audio.
+/// Reinicia la sesión abierta a los valores de fábrica de su plantilla.
+fn reset_session_project(session: &mut Session) -> Result<ResetResult, String> {
+    let format = session.params.format.clone();
+    let params = default_params_for(&session.template, &format);
+    let fps = default_fps();
+    let meta = session.info.meta();
+    let (artwork, artwork_warning) = resolve_artwork(None, session.info.artwork.as_deref());
+    let (badge, badge_warning) = resolve_artwork(None, session.info.artwork.as_deref());
+    let (logo, logo_warning) = resolve_editorial_logo(None);
+    let template = parse_template(&params)?;
+    let format_profiles = ensure_format_profiles(&params, fps, FormatProfiles::new());
+
+    session.template = template;
+    session.artwork = artwork;
+    session.badge = badge;
+    session.logo = logo;
+    session.params = params.clone();
+    session.meta = meta.clone();
+    session.fps = fps;
+    session.format_profiles = format_profiles.clone();
+    session.preview = build_preview(
+        &session.doc,
+        &session.template,
+        &session.info,
+        session.artwork.as_deref(),
+        session.badge.as_deref(),
+        session.logo.as_deref(),
+        &session.peaks,
+        &params,
+        &meta,
+        session.preview_width,
+    )?;
+    session.preview_alt = None;
+    write_project(
+        &session.audio,
+        &meta,
+        &params,
+        fps,
+        &format_profiles,
+        session.manual_lrc.as_deref(),
+        session.manual_lines.as_deref(),
+        session.lyrics_source,
+    )?;
+
+    Ok(ResetResult {
+        meta,
+        params,
+        fps,
+        format_profiles,
+        has_cover: session.artwork.is_some(),
+        has_badge: session.badge.is_some(),
+        wordmark: session
+            .preview
+            .wordmark_box()
+            .map(|(x, y, w, h)| RegionBox { x, y, w, h })
+            .or_else(|| {
+                session
+                    .template
+                    .region("wordmark")
+                    .or_else(|| session.template.region("logo"))
+                    .copied()
+                    .map(|r| RegionBox {
+                        x: r.x,
+                        y: r.y,
+                        w: r.w,
+                        h: r.h,
+                    })
+            })
+            .unwrap_or(RegionBox {
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
+            }),
+        warnings: artwork_warning
+            .into_iter()
+            .chain(badge_warning)
+            .chain(logo_warning)
+            .collect(),
+    })
+}
+
 #[tauri::command]
 async fn reset_project(state: State<'_, AppState>) -> Result<ResetResult, String> {
     if state.exporting.load(Ordering::Acquire) {
@@ -1864,8 +1946,6 @@ async fn reset_project(state: State<'_, AppState>) -> Result<ResetResult, String
     tauri::async_runtime::spawn_blocking(move || -> Result<ResetResult, String> {
         let mut slot = lock_session(&session_lock)?;
         let session = slot.as_mut().ok_or("no hay canción abierta")?;
-
-        let format = session.params.format.clone();
         let template_id = resolve_template_id(&session.params).to_string();
 
         // El logo movido es global por plantilla: se borra solo el de esta, para
@@ -1873,83 +1953,7 @@ async fn reset_project(state: State<'_, AppState>) -> Result<ResetResult, String
         if let Err(e) = overrides::update(|map| map.remove(&template_id).is_some()) {
             return Err(format!("no se pudo restablecer el logo: {e}"));
         }
-
-        let params = default_params_for(&session.template, &format);
-        let meta = session.info.meta();
-        let (artwork, artwork_warning) = resolve_artwork(None, session.info.artwork.as_deref());
-        let (badge, badge_warning) = resolve_artwork(None, session.info.artwork.as_deref());
-        let (logo, logo_warning) = resolve_editorial_logo(None);
-        let template = parse_template(&params)?;
-        let format_profiles = ensure_format_profiles(&params, 30, FormatProfiles::new());
-
-        session.template = template;
-        session.artwork = artwork;
-        session.badge = badge;
-        session.logo = logo;
-        session.params = params.clone();
-        session.meta = meta.clone();
-        session.fps = 60;
-        session.format_profiles = format_profiles.clone();
-        session.preview = build_preview(
-            &session.doc,
-            &session.template,
-            &session.info,
-            session.artwork.as_deref(),
-            session.badge.as_deref(),
-            session.logo.as_deref(),
-            &session.peaks,
-            &params,
-            &meta,
-            session.preview_width,
-        )?;
-        session.preview_alt = None;
-        write_project(
-            &session.audio,
-            &meta,
-            &params,
-            30,
-            &format_profiles,
-            session.manual_lrc.as_deref(),
-            session.manual_lines.as_deref(),
-            session.lyrics_source,
-        )?;
-
-        Ok(ResetResult {
-            meta,
-            params,
-            fps: 60,
-            format_profiles,
-            has_cover: session.artwork.is_some(),
-            has_badge: session.badge.is_some(),
-            wordmark: session
-                .preview
-                .wordmark_box()
-                .map(|(x, y, w, h)| RegionBox { x, y, w, h })
-                .or_else(|| {
-                    session
-                        .template
-                        .region("wordmark")
-                        .or_else(|| session.template.region("logo"))
-                        .copied()
-                        .map(|r| RegionBox {
-                            x: r.x,
-                            y: r.y,
-                            w: r.w,
-                            h: r.h,
-                        })
-                })
-                .unwrap_or(RegionBox {
-                    x: 0.0,
-                    y: 0.0,
-                    w: 0.0,
-                    h: 0.0,
-                }),
-            warnings: artwork_warning
-                .into_iter()
-                .chain(badge_warning)
-                .chain(logo_warning)
-                .collect(),
-        })
+        reset_session_project(session)
     })
     .await
     .map_err(|e| format!("no se pudieron restablecer los valores: {e}"))?
@@ -2102,10 +2106,24 @@ async fn export_clip(
         .map_err(|e| format!("el render se interrumpió: {e}"))?
 }
 
-/// Una línea que pasa del límite, con su corte sugerido.
 #[tauri::command]
 fn cancel_export(state: State<'_, AppState>) {
     state.cancel.store(true, Ordering::Relaxed);
+}
+
+/// Abre con el sistema un archivo recién exportado por la ventana.
+///
+/// No usa el comando del plugin `opener` porque su scope de rutas no admite el
+/// destino elegido en el diálogo de guardado; aquí solo se acepta un archivo
+/// existente.
+#[tauri::command]
+fn open_exported_file(path: String) -> Result<(), String> {
+    let file = std::path::Path::new(&path);
+    if !file.is_file() {
+        return Err("el archivo exportado ya no existe".into());
+    }
+    tauri_plugin_opener::open_path(file, None::<&str>)
+        .map_err(|e| format!("no se pudo abrir el archivo: {e}"))
 }
 
 /// Comprobación mínima del entorno antes de dejar exportar.
@@ -2344,6 +2362,7 @@ pub fn run() {
             reset_project,
             export_clip,
             cancel_export,
+            open_exported_file,
             load_rockola_project,
             new_rockola_project,
             save_rockola_project,
@@ -2643,6 +2662,13 @@ mod tests {
     }
 
     #[test]
+    fn abrir_video_exportado_rechaza_rutas_inexistentes() {
+        let err = open_exported_file("no-existe-exportacion.mp4".into())
+            .expect_err("un archivo inexistente no se abre");
+        assert!(err.contains("ya no existe"), "mensaje honesto: {err}");
+    }
+
+    #[test]
     fn el_catalogo_lleva_la_familia_correcta_por_plantilla() {
         let expected = [
             (
@@ -2922,6 +2948,52 @@ mod tests {
                 .and_then(serde_json::Value::as_f64),
             Some(manifest_x)
         );
+    }
+
+    #[test]
+    fn apply_ui_params_no_pisa_el_logo_de_fabrica_en_plantillas_con_region_logo() {
+        let params = Params {
+            editorial_logo_x: 0.2,
+            editorial_logo_y: 0.2,
+            editorial_logo_scale: 1.3,
+            logo_customized: false,
+            ..Params::default()
+        };
+        for id in [
+            "DISCOGRAFIA_H",
+            "DISCOGRAFIA_V",
+            "DISCOGRAFIA_RETRATO",
+            "DISCOGRAFIA_RETRATO_V",
+            "EDITORIAL_V",
+        ] {
+            let template = kumbia_render::embedded_template(id).expect("debe existir");
+            assert!(template.region("logo").is_some(), "{id} usa la región logo");
+            let expected = |key: &str| {
+                template
+                    .param_default(key)
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or_else(|| panic!("{id} declara {key}"))
+            };
+            let (x, y, scale) = (
+                expected("editorial_logo_x"),
+                expected("editorial_logo_y"),
+                expected("editorial_logo_scale"),
+            );
+            let mut target = template.clone();
+            apply_ui_params(&mut target, &params);
+            let got = |key: &str| {
+                target
+                    .param_default(key)
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or_default()
+            };
+            assert!((got("editorial_logo_x") - x).abs() < 1e-6, "{id} x");
+            assert!((got("editorial_logo_y") - y).abs() < 1e-6, "{id} y");
+            assert!(
+                (got("editorial_logo_scale") - scale).abs() < 1e-6,
+                "{id} escala"
+            );
+        }
     }
 
     #[test]
@@ -3329,6 +3401,107 @@ mod tests {
     }
 
     #[test]
+    fn reset_project_deja_la_sesion_y_el_sidecar_en_sesenta_fps() {
+        let audio =
+            std::env::temp_dir().join(format!("kumbia-reset-fps-{}.mp3", std::process::id()));
+        let audio_str = audio.to_string_lossy().to_string();
+        let params = Params {
+            template: Some("T1".into()),
+            format: "landscape".into(),
+            lyric_size: 1.4,
+            ..Params::default()
+        };
+        let template = parse_template(&params).expect("plantilla");
+        let info = AudioInfo {
+            lrc: None,
+            sync_json: None,
+            container: kumbia_tags::Container::Mp3,
+            duration_ms: 60_000,
+            bpm: None,
+            album: None,
+            year: None,
+            label: None,
+            catalog: None,
+            artwork: None,
+            title: Some("Reset".into()),
+            artist: None,
+        };
+        let lines = vec![text_line("Hola", Some(1_000), Some(2_000))];
+        let doc = doc_from_lines(&lines);
+        let meta = info.meta();
+        let preview = build_preview(
+            &doc,
+            &template,
+            &info,
+            None,
+            None,
+            None,
+            &[],
+            &params,
+            &meta,
+            480,
+        )
+        .expect("vista previa");
+        let mut session = Session {
+            audio: audio_str.clone(),
+            info,
+            doc,
+            template,
+            preview,
+            preview_width: 480,
+            preview_alt: None,
+            peaks: Vec::new(),
+            params,
+            meta,
+            fps: 30,
+            artwork: None,
+            badge: None,
+            logo: None,
+            format_profiles: FormatProfiles::new(),
+            tag_lrc: None,
+            tag_lines: None,
+            manual_lrc: None,
+            manual_lines: None,
+            lyrics_source: LyricsSource::Tag,
+            lyrics_lines: lines.clone(),
+            lyrics_text: lrc_from_lines(&lines),
+        };
+
+        let result = reset_session_project(&mut session).expect("reinicio");
+        assert_eq!(result.fps, 60);
+        assert_eq!(session.fps, 60);
+        assert_eq!(
+            result
+                .format_profiles
+                .get("landscape")
+                .expect("perfil activo")
+                .fps,
+            60
+        );
+        assert_eq!(
+            result
+                .format_profiles
+                .get("vertical")
+                .expect("perfil contrario")
+                .fps,
+            60
+        );
+        let raw = std::fs::read_to_string(project_path(&audio_str)).expect("sidecar");
+        let saved: ProjectFile = serde_json::from_str(&raw).expect("json");
+        assert_eq!(saved.fps, 60);
+        assert_eq!(
+            saved
+                .format_profiles
+                .get("landscape")
+                .expect("perfil activo")
+                .fps,
+            60
+        );
+
+        let _ = std::fs::remove_file(project_path(&audio_str));
+    }
+
+    #[test]
     fn guardar_letra_manual_escribe_el_esquema_actual() {
         let audio = std::env::temp_dir().join(format!("kumbia-manual-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
@@ -3531,6 +3704,24 @@ mod tests {
         assert_eq!(look.artwork_focus_y, 0.75);
         assert_eq!(look.artwork_zoom, 1.5);
         assert_eq!(look.gradient.palette, "violeta");
+    }
+
+    #[test]
+    fn un_valor_de_familia_heredado_no_invalida_la_plantilla() {
+        let params = Params {
+            lyric_style: "neon".into(),
+            palette: "fuego".into(),
+            underline: "brush".into(),
+            ..Params::default()
+        };
+        for id in ["LYRICS_H_DER", "LYRICS_H_IZQ", "LYRICS_V"] {
+            let mut template = kumbia_render::embedded_template(id).expect("debe existir");
+            apply_ui_params(&mut template, &params);
+            assert!(
+                template.validate().is_ok(),
+                "{id} debe aceptar los valores guardados de otra familia"
+            );
+        }
     }
 
     #[test]

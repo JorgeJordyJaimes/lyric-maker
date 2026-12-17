@@ -1,6 +1,6 @@
 //! Aplicación de parámetros de la ventana al manifiesto y perfiles por formato.
 //!
-//! Params → manifiesto (pply_ui_params) es el único punto donde las
+//! Params → manifiesto (apply_ui_params) es el único punto donde las
 //! elecciones de la UI se vuelcan a la plantilla; preview y exportación
 //! consumen el mismo manifiesto ya inyectado.
 
@@ -129,12 +129,14 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
         ),
     ];
     for (key, value, label, options) in choices {
+        let mut options: Vec<String> = options.iter().map(|s| (*s).to_string()).collect();
+        if !options.iter().any(|option| option == value) {
+            options.push(value.to_string());
+        }
         template.params.insert(
             key.to_string(),
             kumbia_core::ParamSpec {
-                kind: kumbia_core::template::ParamKind::Choice {
-                    options: options.iter().map(|s| (*s).to_string()).collect(),
-                },
+                kind: kumbia_core::template::ParamKind::Choice { options },
                 default: serde_json::json!(value),
                 label: label.to_string(),
             },
@@ -142,7 +144,7 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
     }
 
     // Opciones gobernadas por la familia (arriba) y por el registro editorial.
-    for (key, value, label, options) in [
+    for (key, value, label, mut options) in [
         (
             "lyric_style",
             params.lyric_style.as_str(),
@@ -168,6 +170,12 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
             editorial_options,
         ),
     ] {
+        // Un proyecto viejo pudo elegir un valor de otra familia (el catálogo
+        // cambió por debajo). La plantilla efímera lo acepta para no fallar al
+        // abrir; el motor ya cae a su valor de respaldo si no lo conoce.
+        if !options.iter().any(|option| option == value) {
+            options.push(value.to_string());
+        }
         template.params.insert(
             key.to_string(),
             kumbia_core::ParamSpec {
@@ -195,7 +203,7 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
     // tocó o eligió un logo propio.
     let keep_factory_logo = !params.logo_customized
         && params.editorial_logo_path.is_none()
-        && template.region("wordmark").is_some();
+        && (template.region("wordmark").is_some() || template.region("logo").is_some());
     for (key, value, min, max, label) in [
         ("artwork_focus_x", focus_x, 0.0, 1.0, "Encuadre horizontal"),
         ("artwork_focus_y", focus_y, 0.0, 1.0, "Encuadre vertical"),
