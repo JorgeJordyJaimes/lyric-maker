@@ -1,6 +1,6 @@
 [package]
 name = "lyric-maker"
-version = "0.1.4"
+version = "0.1.5"
 description = "Ventana de Lyric Maker"
 edition = "2021"
 rust-version = "1.80"
