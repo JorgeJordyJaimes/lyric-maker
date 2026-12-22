@@ -23,8 +23,10 @@ pub(super) struct LineStyle<'a> {
     pub(super) weight: u16,
     /// Radio del refuerzo de glifo, como fracción del tamaño de letra.
     pub(super) faux: f32,
-    /// Color manual ya validado; `None` usa la paleta del estilo.
+    /// Color manual ya validado de la línea activa; `None` usa la paleta del estilo.
     pub(super) color: Option<&'a str>,
+    /// Color manual ya validado de las líneas siguiente/anterior.
+    pub(super) next_color: Option<&'a str>,
     pub(super) align: TextAlign,
     pub(super) line_height: f32,
     /// Espaciado entre caracteres, en píxeles.
@@ -262,7 +264,7 @@ pub(super) fn line_svg_wrapped(
             filter = filter,
         ),
         Variant::Next => {
-            let fill = "#D6D6D6";
+            let fill = style.next_color.unwrap_or("#D6D6D6");
             format!(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
 {filter}  <text x="{x}" y="{y1}" text-anchor="{anchor}" font-family="{family}" font-weight="{weight_num}"
@@ -339,7 +341,7 @@ pub(super) fn line_svg(text: &str, size: f32, variant: Variant, style: &LineStyl
         }
         // Rol B: misma familia, plana y atenuada, sin rotación ni degradado.
         Variant::Next => {
-            let fill = "#D6D6D6";
+            let fill = style.next_color.unwrap_or("#D6D6D6");
             format!(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
 {filter}  <text x="{x}" y="{y}" text-anchor="middle" font-family="{family}" font-weight="{weight_num}"

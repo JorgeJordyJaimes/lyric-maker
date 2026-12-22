@@ -88,7 +88,7 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
             "highlight",
             params.highlight.as_str(),
             "Resaltado",
-            &["wipe", "full"][..],
+            &["wipe", "full", "word"][..],
         ),
         (
             "backdrop_palette",
@@ -401,7 +401,12 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
         (
             "lyric_color",
             params.lyric_color.as_str(),
-            "Color de la letra",
+            "Color de la letra activa",
+        ),
+        (
+            "lyric_next_color",
+            params.lyric_next_color.as_str(),
+            "Color de la letra siguiente/anterior",
         ),
         (
             "editorial_bg",
@@ -695,6 +700,9 @@ pub(crate) fn default_params_for(template: &Template, format: &str) -> Params {
     if let Some(value) = text("lyric_color") {
         params.lyric_color = value;
     }
+    if let Some(value) = text("lyric_next_color") {
+        params.lyric_next_color = value;
+    }
     if let Some(value) = text("lyric_align") {
         params.lyric_align = value;
     }
@@ -793,6 +801,7 @@ fn share_params(target: &mut Params, source: &Params) {
     target.lyric_weight = source.lyric_weight.clone();
     target.lyric_size = source.lyric_size;
     target.lyric_color = source.lyric_color.clone();
+    target.lyric_next_color = source.lyric_next_color.clone();
     target.lyric_align = source.lyric_align.clone();
     target.lyric_lines = source.lyric_lines;
     target.meta_overrides = source.meta_overrides.clone();

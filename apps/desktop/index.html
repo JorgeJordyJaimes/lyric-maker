@@ -264,11 +264,6 @@
         <details class="panel-section" open>
           <summary>Color y fondo</summary>
           <div class="panel-body">
-            <div id="lyric-manual-color">
-              <span class="field-label">Color manual de la letra</span>
-              <label>Color personalizado <input id="p-lyric-color" type="color" value="#ffffff" /></label>
-              <button id="lyric-color-auto" class="secondary">Usar la paleta</button>
-            </div>
             <div id="backdrop-controls">
               <span class="field-label">Fondo</span>
               <label>
@@ -378,8 +373,16 @@
               <select id="p-highlight">
                 <option value="wipe">Barrido progresivo</option>
                 <option value="full">Completo</option>
+                <option value="word">Barrido palabra por palabra</option>
               </select>
             </label>
+            <div id="lyric-manual-color">
+              <span class="field-label">Colores de la letra</span>
+              <label>Color de la letra activa <input id="p-lyric-color" type="color" value="#ffffff" /></label>
+              <button id="lyric-color-auto" class="secondary">Usar color automático</button>
+              <label>Color de la letra siguiente/anterior <input id="p-lyric-next-color" type="color" value="#d6d6d6" /></label>
+              <button id="lyric-next-color-auto" class="secondary">Usar color automático</button>
+            </div>
             <p id="type-note" class="note hidden">
               En esta plantilla el tamaño, el peso, la alineación y las líneas
               visibles los define el diseño. La tipografía y el resaltado sí

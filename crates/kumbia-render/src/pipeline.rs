@@ -14,8 +14,8 @@ const X264_PRESET: &str = "medium";
 
 use crate::renderer::{
     editorial_palette, ArtworkFit, EditorialStyle, EndScreenKind, EndScreenStyle, EndTransition,
-    FichaLevel, GradientDirection, GradientStyle, Look, LyricLayout, LyricWeight, MetaOverrides,
-    Renderer, RockolaCueView, RockolaSegmentView,
+    FichaLevel, GradientDirection, GradientStyle, HighlightMode, Look, LyricLayout, LyricWeight,
+    MetaOverrides, Renderer, RockolaCueView, RockolaSegmentView,
 };
 use crate::{RenderError, Skin};
 
@@ -91,8 +91,8 @@ pub struct ManifestLook {
     pub meta_font: crate::LyricFont,
     /// Familia de los tiempos y controles pequeños.
     pub ui_font: crate::LyricFont,
-    /// `true` = barrido de karaoke; `false` = resaltado completo.
-    pub wipe: bool,
+    /// Modalidad de resaltado de la línea activa.
+    pub highlight: HighlightMode,
     pub artwork_focus_x: f32,
     pub artwork_focus_y: f32,
     pub artwork_zoom: f32,
@@ -242,6 +242,7 @@ pub fn manifest_look(template: &Template) -> ManifestLook {
             scale: number("lyric_size", 1.0).clamp(0.6, 1.6),
             weight: LyricWeight::parse(&text("lyric_weight", "normal")),
             color: color("lyric_color"),
+            next_color: color("lyric_next_color"),
             align: match text("lyric_align", "center").as_str() {
                 "left" => kumbia_core::TextAlign::Left,
                 "right" => kumbia_core::TextAlign::Right,
@@ -329,11 +330,7 @@ pub fn manifest_look(template: &Template) -> ManifestLook {
         title_font: crate::resolve_lyric_font(Some(role_font("font_title"))),
         meta_font: crate::resolve_lyric_font(Some(role_font("font_meta"))),
         ui_font: crate::resolve_lyric_font(Some(role_font("font_ui"))),
-        wipe: template
-            .param_default("highlight")
-            .and_then(|v| v.as_str())
-            .map(|s| s != "full")
-            .unwrap_or(true),
+        highlight: HighlightMode::parse(&text("highlight", "wipe")),
         artwork_focus_x: number("artwork_focus_x", 0.5).clamp(0.0, 1.0),
         artwork_focus_y: number("artwork_focus_y", 0.5).clamp(0.0, 1.0),
         artwork_zoom: number("artwork_zoom", 1.0).clamp(1.0, 3.0),
@@ -407,7 +404,7 @@ pub fn renderer_from_look(
     )
     .with_options(look.ficha, look.breathe)
     .with_look(look.look)
-    .with_wipe(look.wipe)
+    .with_highlight(look.highlight)
     .with_artwork_fit(look.artwork_fit)
     .with_artwork_framing(
         look.artwork_focus_x,

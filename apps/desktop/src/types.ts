@@ -13,6 +13,7 @@ export type TypeProfile = {
   weight: string;
   size: number;
   color: string;
+  next_color?: string;
   align: string;
   lines: number;
   /** Fondo por familia (contrato de familias); ausente en sidecas previos. */
@@ -101,6 +102,7 @@ export type Params = {
   lyric_size: number;
   lyric_weight: string;
   lyric_color: string;
+  lyric_next_color: string;
   lyric_align: string;
   lyric_line_height: number;
   lyric_lines: number;

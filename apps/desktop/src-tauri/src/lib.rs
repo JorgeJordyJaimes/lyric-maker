@@ -3016,6 +3016,7 @@ mod tests {
                 weight: "bold".into(),
                 size: 1.2,
                 color: "auto".into(),
+                next_color: "#22D3EE".into(),
                 align: "left".into(),
                 lines: 2,
                 backdrop_palette: Some("auto".into()),
@@ -3032,6 +3033,7 @@ mod tests {
                 weight: "extrabold".into(),
                 size: 1.15,
                 color: "#FFC61A".into(),
+                next_color: "auto".into(),
                 align: "left".into(),
                 lines: 1,
                 backdrop_palette: None,
@@ -3048,6 +3050,7 @@ mod tests {
                 weight: "normal".into(),
                 size: 1.0,
                 color: "auto".into(),
+                next_color: "auto".into(),
                 align: "center".into(),
                 lines: 3,
                 backdrop_palette: None,
@@ -3067,6 +3070,7 @@ mod tests {
             .get("lyrics")
             .expect("la clave lyrics sobrevive");
         assert_eq!(lyrics.font, "sora");
+        assert_eq!(lyrics.next_color, "#22D3EE");
         assert_eq!(lyrics.backdrop_direction.as_deref(), Some("diagonal"));
     }
 
@@ -3083,6 +3087,7 @@ mod tests {
         }"#;
         let profile: TypeProfile = serde_json::from_str(raw).expect("debe deserializar");
         assert_eq!(profile.font, "sora");
+        assert_eq!(profile.next_color, "auto");
         assert!(profile.backdrop_palette.is_none());
         assert!(profile.backdrop_color.is_none());
         assert!(profile.backdrop_glow.is_none());
@@ -3100,6 +3105,7 @@ mod tests {
                 weight: "normal".into(),
                 size: 1.0,
                 color: "auto".into(),
+                next_color: "auto".into(),
                 align: "center".into(),
                 lines: 3,
                 backdrop_palette: None,
@@ -4156,7 +4162,7 @@ mod tests {
         assert_eq!(look.look.underline, kumbia_render::Underline::None);
         assert_eq!(look.ficha, kumbia_render::FichaLevel::Full);
         assert!(!look.breathe);
-        assert!(!look.wipe);
+        assert_eq!(look.highlight, kumbia_render::HighlightMode::Full);
         assert_eq!(look.artwork_focus_x, 0.25);
         assert_eq!(look.artwork_focus_y, 0.75);
         assert_eq!(look.artwork_zoom, 1.5);
@@ -4221,6 +4227,8 @@ mod tests {
             lyric_size: 1.3,
             lyric_weight: "bold".into(),
             lyric_color: "#FFD166".into(),
+            lyric_next_color: "#22D3EE".into(),
+            highlight: "word".into(),
             lyric_align: "right".into(),
             lyric_line_height: 1.2,
             lyric_lines: 2,
@@ -4238,6 +4246,8 @@ mod tests {
         assert_eq!(look.lyric_layout.scale, 1.3);
         assert_eq!(look.lyric_layout.weight, kumbia_render::LyricWeight::Bold);
         assert_eq!(look.lyric_layout.color.as_deref(), Some("#FFD166"));
+        assert_eq!(look.lyric_layout.next_color.as_deref(), Some("#22D3EE"));
+        assert_eq!(look.highlight, kumbia_render::HighlightMode::Word);
         assert_eq!(look.lyric_layout.align, kumbia_core::TextAlign::Right);
         assert_eq!(look.lyric_layout.line_height, 1.2);
         assert_eq!(look.lyric_layout.lines, 2);
@@ -4250,6 +4260,43 @@ mod tests {
             look.gradient.direction,
             kumbia_render::GradientDirection::Horizontal
         );
+    }
+
+    #[test]
+    fn el_resaltado_por_palabra_y_los_colores_llegan_al_look_en_todas_las_plantillas() {
+        let params = Params {
+            highlight: "word".into(),
+            lyric_color: "#FF0000".into(),
+            lyric_next_color: "#00FF00".into(),
+            ..Params::default()
+        };
+        for item in kumbia_render::template_catalog() {
+            if item.hidden || item.id == kumbia_render::ROCKOLA_TEMPLATE_ID {
+                continue;
+            }
+            let mut template = kumbia_render::embedded_template(&item.id)
+                .unwrap_or_else(|_| panic!("falta la plantilla {}", item.id));
+            apply_ui_params(&mut template, &params);
+            let look = kumbia_render::manifest_look(&template);
+            assert_eq!(
+                look.highlight,
+                kumbia_render::HighlightMode::Word,
+                "{}",
+                item.id
+            );
+            assert_eq!(
+                look.lyric_layout.color.as_deref(),
+                Some("#FF0000"),
+                "{}",
+                item.id
+            );
+            assert_eq!(
+                look.lyric_layout.next_color.as_deref(),
+                Some("#00FF00"),
+                "{}",
+                item.id
+            );
+        }
     }
 
     #[test]

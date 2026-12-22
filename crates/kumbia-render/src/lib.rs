@@ -40,7 +40,7 @@ pub use renderer::{
     editorial_palette, editorial_palettes, EditorialPalette, EditorialStyle, EndScreenKind,
     EndScreenStyle, EndTransition, EDITORIAL_PALETTES,
 };
-pub use renderer::{GradientDirection, GradientStyle, LyricLayout, LyricWeight};
+pub use renderer::{GradientDirection, GradientStyle, HighlightMode, LyricLayout, LyricWeight};
 pub use renderer::{Look, LyricStyle, Palette, Underline, PALETTES};
 pub use renderer::{MetaField, MetaOverride, MetaOverrides};
 pub use renderer::{RockolaCueView, RockolaSegmentView};

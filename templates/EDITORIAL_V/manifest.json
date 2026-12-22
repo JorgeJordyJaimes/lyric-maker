@@ -131,7 +131,8 @@
         "type": "choice",
         "options": [
           "wipe",
-          "full"
+          "full",
+          "word"
         ]
       },
       "default": "wipe",

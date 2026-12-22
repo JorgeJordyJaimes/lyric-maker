@@ -7,6 +7,32 @@ use serde::{Deserialize, Serialize};
 
 use super::color::{luminance, mix_rgb, parse_hex_color, rgb_hex};
 
+/// Cómo avanza el resaltado sobre la línea activa.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HighlightMode {
+    /// Barrido continuo de izquierda a derecha por toda la línea.
+    #[default]
+    Wipe,
+    /// La línea entera aparece resaltada sin animación.
+    Full,
+    /// Barrido progresivo palabra por palabra, en orden de lectura.
+    Word,
+}
+
+impl HighlightMode {
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "full" => Self::Full,
+            "word" => Self::Word,
+            _ => Self::Wipe,
+        }
+    }
+
+    pub fn is_animated(self) -> bool {
+        !matches!(self, Self::Full)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LyricStyle {
     /// Relleno en degradado, sombra de color y contorno grueso.
@@ -342,8 +368,10 @@ pub struct LyricLayout {
     /// Multiplicador del tamaño base (0.6–1.6).
     pub scale: f32,
     pub weight: LyricWeight,
-    /// Color manual de la letra; `None` usa la paleta del estilo.
+    /// Color manual de la letra activa; `None` usa la paleta del estilo.
     pub color: Option<String>,
+    /// Color manual de la letra siguiente/anterior; `None` conserva el gris de fábrica.
+    pub next_color: Option<String>,
     pub align: TextAlign,
     /// Multiplicador del interlineado dentro de una línea partida.
     pub line_height: f32,
@@ -361,6 +389,7 @@ impl Default for LyricLayout {
             scale: 1.0,
             weight: LyricWeight::Normal,
             color: None,
+            next_color: None,
             align: TextAlign::Center,
             line_height: 1.0,
             lines: 3,

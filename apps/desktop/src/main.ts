@@ -359,12 +359,20 @@ function boundedNumber(
   return Math.min(max, Math.max(min, raw));
 }
 
-/** Un color "auto" deja que el color de fábrica mande en la letra. */
+/** Un color "auto" deja que el color de fábrica mande en la letra activa. */
 function setLyricColor(value: string) {
   const auto = !HEX_COLOR.test(value);
   el.pLyricColor.dataset.auto = auto ? "1" : "0";
   el.pLyricColor.value = auto ? "#ffffff" : value;
   el.lyricColorAuto.disabled = auto;
+}
+
+/** Un color "auto" deja el gris de fábrica en la letra siguiente/anterior. */
+function setLyricNextColor(value: string) {
+  const auto = !HEX_COLOR.test(value);
+  el.pLyricNextColor.dataset.auto = auto ? "1" : "0";
+  el.pLyricNextColor.value = auto ? "#d6d6d6" : value;
+  el.lyricNextColorAuto.disabled = auto;
 }
 
 function familyOf(template: TemplateOption | undefined): FamilyKey {
@@ -417,6 +425,7 @@ function defaultTypeProfile(template: TemplateOption | undefined): TypeProfile {
     weight: template?.default_lyric_weight ?? "normal",
     size: template?.default_lyric_size ?? 1,
     color: template?.default_lyric_color ?? "auto",
+    next_color: "auto",
     align: template?.default_lyric_align ?? "center",
     lines: template?.default_lyric_lines ?? 3,
     backdrop_palette: template?.default_backdrop_palette ?? "auto",
@@ -433,6 +442,8 @@ function readTypeProfile(): TypeProfile {
     weight: el.pLyricWeight.value,
     size: Number(el.pLyricSize.value),
     color: el.pLyricColor.dataset.auto === "0" ? el.pLyricColor.value : "auto",
+    next_color:
+      el.pLyricNextColor.dataset.auto === "0" ? el.pLyricNextColor.value : "auto",
     align: el.pLyricAlign.value,
     lines: Number(el.pLyricLines.value),
     backdrop_palette: el.pBackdrop.value,
@@ -455,6 +466,7 @@ function applyTypeProfile(profile: TypeProfile, template: TemplateOption | undef
   el.pLyricWeight.value = profile.weight;
   el.pLyricSize.value = String(profile.size);
   setLyricColor(profile.color);
+  setLyricNextColor(profile.next_color ?? "auto");
   el.pLyricAlign.value = profile.align;
   el.pLyricLines.value = String(profile.lines);
   if (template?.gradient || template?.panel_gradient) {
@@ -1067,16 +1079,20 @@ function syncFormatUi() {
   // El botón automático habla del sistema de color del motor: en Editorial el
   // auto es el acento; en Gradiente, el color de fábrica de su look.
   el.lyricColorAuto.textContent = editorial ? "Usar el acento" : "Usar color automático";
+  el.lyricNextColorAuto.textContent = "Usar color automático";
 
   // La tipografía a medida es de las familias Gradiente y Editorial: en las
   // demás plantillas el motor conserva su composición. Lo que no aplica se
-  // oculta. El color manual vive junto al fondo, en Diseño.
+  // oculta. Los colores manuales viven en la pestaña Letra.
   el.lyricTypeControls.classList.toggle("hidden", !lyricFamily);
   el.lyricManualColor.classList.toggle("hidden", !lyricFamily);
   el.pLyricSize.disabled = !lyricFamily;
   el.pLyricWeight.disabled = !lyricFamily;
   el.pLyricColor.disabled = !lyricFamily;
   el.lyricColorAuto.disabled = !lyricFamily || el.pLyricColor.dataset.auto !== "0";
+  el.pLyricNextColor.disabled = !lyricFamily;
+  el.lyricNextColorAuto.disabled =
+    !lyricFamily || el.pLyricNextColor.dataset.auto !== "0";
   el.pLyricAlign.disabled = !lyricFamily;
   el.pLyricLines.disabled = !lyricFamily;
   const thirdLine = el.pLyricLines.querySelector<HTMLOptionElement>('option[value="3"]');
@@ -1294,11 +1310,13 @@ function fillParams(params: Params, fps: number) {
       weight: params.lyric_weight,
       size: params.lyric_size,
       color: params.lyric_color,
+      next_color: params.lyric_next_color,
       align: params.lyric_align,
       lines: params.lyric_lines,
     };
-  // Campos de fondo del perfil: si el sidecar no los trae, se siembran desde
-  // params — el snapshot por formato manda al abrir y al cambiar de formato.
+  // Campos de color y fondo del perfil: si el sidecar no los trae, se siembran
+  // desde params — el snapshot por formato manda al abrir y al cambiar de formato.
+  profile.next_color ??= params.lyric_next_color;
   profile.backdrop_palette ??= params.backdrop_palette;
   profile.backdrop_color ??= params.backdrop_color;
   profile.backdrop_glow ??= params.backdrop_glow;
@@ -2435,10 +2453,19 @@ el.pBackdrop.addEventListener("change", () => syncFormatUi());
 el.pLyricColor.addEventListener("input", () => {
   el.pLyricColor.dataset.auto = "0";
   el.lyricColorAuto.disabled = false;
-  scheduleSave();
+  scheduleSave(80);
 });
 el.lyricColorAuto.addEventListener("click", () => {
   setLyricColor("auto");
+  scheduleSave();
+});
+el.pLyricNextColor.addEventListener("input", () => {
+  el.pLyricNextColor.dataset.auto = "0";
+  el.lyricNextColorAuto.disabled = false;
+  scheduleSave(80);
+});
+el.lyricNextColorAuto.addEventListener("click", () => {
+  setLyricNextColor("auto");
   scheduleSave();
 });
 
@@ -2450,6 +2477,8 @@ el.resetFamilyType.addEventListener("click", () => {
   const current = readTypeProfile();
   const profile: TypeProfile = {
     ...defaultTypeProfile(template),
+    color: current.color,
+    next_color: current.next_color,
     backdrop_palette: current.backdrop_palette,
     backdrop_color: current.backdrop_color,
     backdrop_glow: current.backdrop_glow,
@@ -3495,6 +3524,7 @@ function currentParams(override?: { format?: string; template?: string | null })
   const stored = project?.params;
   const editorialTemplate = !!templateForDefaults?.editorial;
   const lyricColorAuto = el.pLyricColor.dataset.auto !== "0";
+  const lyricNextColorAuto = el.pLyricNextColor.dataset.auto !== "0";
   const meta = readMetaScales();
   // El perfil de la familia activa se actualiza con lo que hay en pantalla
   // antes de persistir el proyecto.
@@ -3512,6 +3542,7 @@ function currentParams(override?: { format?: string; template?: string | null })
     lyric_size: Number(el.pLyricSize.value),
     lyric_weight: el.pLyricWeight.value,
     lyric_color: lyricColorAuto ? "auto" : el.pLyricColor.value,
+    lyric_next_color: lyricNextColorAuto ? "auto" : el.pLyricNextColor.value,
     lyric_align: el.pLyricAlign.value,
     lyric_line_height: templateForDefaults?.default_lyric_line_height ?? 1,
     lyric_lines: Number(el.pLyricLines.value),
@@ -3617,6 +3648,7 @@ function syncSharedParams(target: Params, source: Params) {
   target.lyric_weight = source.lyric_weight;
   target.lyric_size = source.lyric_size;
   target.lyric_color = source.lyric_color;
+  target.lyric_next_color = source.lyric_next_color;
   target.lyric_align = source.lyric_align;
   target.lyric_lines = source.lyric_lines;
   target.meta_overrides = source.meta_overrides;

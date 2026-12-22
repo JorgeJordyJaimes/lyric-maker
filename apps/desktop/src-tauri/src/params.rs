@@ -11,6 +11,8 @@ pub(crate) struct TypeProfile {
     pub(crate) weight: String,
     pub(crate) size: f32,
     pub(crate) color: String,
+    #[serde(default = "default_auto")]
+    pub(crate) next_color: String,
     pub(crate) align: String,
     pub(crate) lines: u32,
     #[serde(default)]
@@ -43,7 +45,8 @@ pub(crate) struct Params {
     /// Identificador de la fuente para la letra (`sora`, `montserrat`, ...).
     #[serde(default = "default_font")]
     pub(crate) font: String,
-    /// Resaltado de la línea activa: `wipe` (barrido) o `full` (completo).
+    /// Resaltado de la línea activa: `wipe` (barrido), `full` (completo) o
+    /// `word` (barrido palabra por palabra).
     #[serde(default = "default_highlight")]
     pub(crate) highlight: String,
     /// Ruta de una imagen elegida a mano; si falta, se usa la portada del audio.
@@ -213,9 +216,12 @@ pub(crate) struct Params {
     /// `normal`, `semibold` o `bold`.
     #[serde(default = "default_lyric_weight")]
     pub(crate) lyric_weight: String,
-    /// Color manual de la letra (`auto` usa el color de fábrica).
+    /// Color manual de la letra activa (`auto` usa el color de fábrica).
     #[serde(default = "default_auto")]
     pub(crate) lyric_color: String,
+    /// Color manual de la letra siguiente/anterior (`auto` usa el gris de fábrica).
+    #[serde(default = "default_auto")]
+    pub(crate) lyric_next_color: String,
     /// `left`, `center` o `right`.
     #[serde(default = "default_lyric_align")]
     pub(crate) lyric_align: String,
@@ -466,6 +472,7 @@ impl Default for Params {
             lyric_size: default_one(),
             lyric_weight: default_lyric_weight(),
             lyric_color: default_auto(),
+            lyric_next_color: default_auto(),
             lyric_align: default_lyric_align(),
             lyric_line_height: default_one(),
             lyric_lines: default_lyric_lines(),

@@ -105,6 +105,8 @@ export const el = {
   weightLegacy: $<HTMLParagraphElement>("weight-legacy"),
   pLyricColor: $<HTMLInputElement>("p-lyric-color"),
   lyricColorAuto: $<HTMLButtonElement>("lyric-color-auto"),
+  pLyricNextColor: $<HTMLInputElement>("p-lyric-next-color"),
+  lyricNextColorAuto: $<HTMLButtonElement>("lyric-next-color-auto"),
   pLyricAlign: $<HTMLSelectElement>("p-lyric-align"),
   pLyricLines: $<HTMLSelectElement>("p-lyric-lines"),
   lyricManualColor: $<HTMLElement>("lyric-manual-color"),

@@ -157,10 +157,20 @@ struct SplitHeader {
 /// Pieza cacheada: el raster y, para la línea activa, su corte de barrido
 /// (renglón + proporción) ya calculados una sola vez al rasterizar, en vez
 /// de re-escanear el arte completo en cada fotograma.
+/// Recuadro de una palabra dentro del raster de la línea activa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WordRect {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
 #[derive(Clone)]
 struct CachedArt {
     raster: Arc<Raster>,
     wipe: Option<(u32, f32)>,
+    words: Option<Arc<Vec<WordRect>>>,
 }
 
 struct Wipe<'a> {
@@ -173,8 +183,12 @@ struct Wipe<'a> {
     split: Option<(u32, f32)>,
 }
 
-/// Raster de una línea cacheada y su corte de barrido (ver `CachedArt`).
-type LineArt = (Arc<Raster>, Option<(u32, f32)>);
+/// Raster de una línea cacheada con su corte de barrido y sus palabras.
+struct LineArt {
+    raster: Arc<Raster>,
+    wipe: Option<(u32, f32)>,
+    words: Option<Arc<Vec<WordRect>>>,
+}
 
 /// Busca el hueco horizontal entre dos renglones de una línea rasterizada.
 ///
@@ -223,6 +237,107 @@ fn row_split(art: &Raster) -> Option<u32> {
         }
     }
     best.map(|(start, len)| (start + len / 2) as u32)
+}
+
+/// Separa el raster de la línea activa en rectángulos por palabra.
+///
+/// Los límites se leen de la tinta real del raster (el hueco más ancho entre
+/// glifos es el espacio) usando la cantidad de palabras del texto como guía,
+/// así el barrido por palabra coincide con la tipografía y el escalado final.
+fn word_boxes(art: &Raster, text: &str) -> Option<Vec<WordRect>> {
+    let height = art.height();
+    let mut rows: Vec<(u32, u32, usize)> = Vec::new();
+    if let Some(split) = row_split(art) {
+        let (first, second) = kumbia_core::lyrics::split_line(text)
+            .unwrap_or_else(|| (text.to_string(), String::new()));
+        rows.push((0, split, first.split_whitespace().count()));
+        rows.push((split, height, second.split_whitespace().count()));
+    } else {
+        rows.push((0, height, text.split_whitespace().count()));
+    }
+    let mut boxes = Vec::new();
+    for (y0, y1, count) in rows {
+        if count == 0 || y1 <= y0 {
+            continue;
+        }
+        boxes.extend(row_word_boxes(art, y0.min(height), y1.min(height), count));
+    }
+    (!boxes.is_empty()).then_some(boxes)
+}
+
+fn row_word_boxes(art: &Raster, y0: u32, y1: u32, word_count: usize) -> Vec<WordRect> {
+    let width = art.width() as usize;
+    let data = art.data();
+    let height = y1.saturating_sub(y0);
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let mut ink = vec![false; width];
+    for y in y0..y1 {
+        let start = y as usize * width * 4;
+        for (x, px) in data[start..start + width * 4].chunks_exact(4).enumerate() {
+            if px[3] > 16 {
+                ink[x] = true;
+            }
+        }
+    }
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    let mut run_start: Option<usize> = None;
+    for (x, has_ink) in ink
+        .iter()
+        .copied()
+        .chain(std::iter::once(false))
+        .enumerate()
+    {
+        match (has_ink, run_start) {
+            (true, None) => run_start = Some(x),
+            (false, Some(start)) => {
+                if x > start {
+                    runs.push((start as u32, x as u32));
+                }
+                run_start = None;
+            }
+            _ => {}
+        }
+    }
+    if runs.is_empty() {
+        return Vec::new();
+    }
+    if word_count <= 1 || runs.len() <= 1 {
+        return vec![WordRect {
+            x: runs[0].0,
+            y: y0,
+            w: runs[runs.len() - 1].1 - runs[0].0,
+            h: height,
+        }];
+    }
+    let mut gaps: Vec<(u32, usize)> = runs
+        .windows(2)
+        .enumerate()
+        .map(|(i, pair)| (pair[1].0 - pair[0].1, i))
+        .collect();
+    gaps.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut cut = vec![false; runs.len() - 1];
+    let cuts = word_count.saturating_sub(1).min(cut.len());
+    for (_, index) in gaps.into_iter().take(cuts) {
+        cut[index] = true;
+    }
+    let mut boxes = Vec::new();
+    let mut first = 0usize;
+    for i in 0..runs.len() {
+        if i == runs.len() - 1 || cut[i] {
+            let x0 = runs[first].0;
+            let x1 = runs[i].1;
+            boxes.push(WordRect {
+                x: x0,
+                y: y0,
+                w: x1 - x0,
+                h: height,
+            });
+            first = i + 1;
+        }
+    }
+    boxes
 }
 
 /// Rectángulos ya resueltos a píxeles.
@@ -389,8 +504,8 @@ pub struct Renderer {
     scratch: Option<Raster>,
     /// Estilo, paleta y subrayado de la línea activa.
     look: Look,
-    /// `true` = barrido de karaoke; `false` = resaltado completo.
-    wipe: bool,
+    /// Cómo avanza el resaltado de la línea activa.
+    highlight: HighlightMode,
     /// Punto focal de la portada dentro de su región (0–1).
     artwork_focus_x: f32,
     artwork_focus_y: f32,
@@ -608,7 +723,7 @@ impl Renderer {
             board_svg: skin.board_svg.clone(),
             scratch: None,
             look: Look::default(),
-            wipe: true,
+            highlight: HighlightMode::Wipe,
             artwork_focus_x: 0.5,
             artwork_focus_y: 0.5,
             artwork_zoom: 1.0,
@@ -1694,7 +1809,17 @@ impl Renderer {
 
     /// Elige entre barrido progresivo y resaltado completo.
     pub fn with_wipe(mut self, wipe: bool) -> Self {
-        self.wipe = wipe;
+        self.highlight = if wipe {
+            HighlightMode::Wipe
+        } else {
+            HighlightMode::Full
+        };
+        self
+    }
+
+    /// Elige la modalidad de resaltado: barrido, completo o palabra por palabra.
+    pub fn with_highlight(mut self, highlight: HighlightMode) -> Self {
+        self.highlight = highlight;
         self
     }
 
@@ -2542,6 +2667,7 @@ impl Renderer {
                     CachedArt {
                         raster: Arc::new(art),
                         wipe: None,
+                        words: None,
                     },
                 );
             }
@@ -2975,6 +3101,7 @@ impl Renderer {
                 CachedArt {
                     raster: Arc::new(cropped),
                     wipe: None,
+                    words: None,
                 },
             );
         }
@@ -3007,6 +3134,7 @@ impl Renderer {
                 CachedArt {
                     raster: Arc::new(cropped),
                     wipe: None,
+                    words: None,
                 },
             );
         }
@@ -3039,34 +3167,52 @@ impl Renderer {
         let size = self.active_size();
         let mut bottom = (lyric.y + lyric.h * 0.34) as i32;
 
-        if let Some((art, split)) = self.line_art(text, Variant::Active, size) {
+        if let Some(line) = self.line_art(text, Variant::Active, size) {
+            let art = line.raster.as_ref();
             let x = self.lyric_x(art.width() as f32);
             let y = (lyric.y + lyric.h * 0.34) as i32 - offset;
 
             // Capa pendiente: la línea completa, atenuada. El barrido pinta
             // encima la misma textura, así que no hay desalineación entre la
             // parte cantada y la que falta.
-            // Capa pendiente: la línea completa, atenuada. El barrido pinta
-            // encima la misma textura, así que no hay desalineación entre la
-            // parte cantada y la que falta.
-            if self.wipe {
-                self.canvas.draw(&art, x, y, p * 0.20);
-                self.draw_wipe_line(Wipe {
-                    art: &art,
-                    x,
-                    y,
-                    opacity: p,
-                    progress,
-                    split,
-                });
+            if self.highlight.is_animated() {
+                self.canvas.draw(art, x, y, p * 0.20);
+                match self.highlight {
+                    HighlightMode::Word => {
+                        if let Some(words) = line.words.as_deref() {
+                            self.draw_word_wipe_line(art, words, x, y, p, progress);
+                        } else {
+                            self.draw_wipe_line(Wipe {
+                                art,
+                                x,
+                                y,
+                                opacity: p,
+                                progress,
+                                split: line.wipe,
+                            });
+                        }
+                    }
+                    _ => self.draw_wipe_line(Wipe {
+                        art,
+                        x,
+                        y,
+                        opacity: p,
+                        progress,
+                        split: line.wipe,
+                    }),
+                }
             } else {
-                self.canvas.draw(&art, x, y, p);
+                self.canvas.draw(art, x, y, p);
             }
             bottom = y + art.height() as i32;
 
             // El subrayado crece con el avance en el barrido; en el resaltado
             // completo aparece con la línea, como antes.
-            let underline_alpha = if self.wipe { p * progress } else { p };
+            let underline_alpha = if self.highlight.is_animated() {
+                p * progress
+            } else {
+                p
+            };
             if underline_alpha > 0.02 {
                 match self.look.underline {
                     Underline::None => {}
@@ -3131,13 +3277,51 @@ impl Renderer {
         }
     }
 
+    /// Barrido palabra por palabra: cada palabra se completa de izquierda a
+    /// derecha en su turno, en orden de lectura, y la siguiente empieza cuando
+    /// termina la anterior. El peso de cada turno es el ancho visible de la
+    /// palabra, así el avance acompaña el ritmo de la línea.
+    fn draw_word_wipe_line(
+        &mut self,
+        art: &Raster,
+        words: &[WordRect],
+        x: i32,
+        y: i32,
+        opacity: f32,
+        progress: f32,
+    ) {
+        if progress <= 0.0 || words.is_empty() {
+            return;
+        }
+        let total: f32 = words.iter().map(|word| word.w.max(1) as f32).sum();
+        let mut remaining = progress.clamp(0.0, 1.0) * total;
+        for word in words {
+            if remaining <= 0.0 {
+                break;
+            }
+            let weight = word.w.max(1) as f32;
+            let local = (remaining / weight).clamp(0.0, 1.0);
+            if let Some(part) = art.crop(word.x as i32, word.y as i32, word.w, word.h) {
+                let px = x + word.x as i32;
+                let py = y + word.y as i32;
+                if local >= 1.0 {
+                    self.canvas.draw(&part, px, py, opacity);
+                } else {
+                    self.canvas.draw_wipe(&part, px, py, opacity, local);
+                }
+            }
+            remaining -= weight;
+        }
+    }
+
     /// Dibuja la línea siguiente. `min_top` evita que choque con una activa que
     /// ocupa dos renglones.
     fn draw_next(&mut self, text: &str, min_top: i32) {
         let lyric = self.lyric;
         let size = self.active_size() * 0.52;
 
-        if let Some((art, _)) = self.line_art(text, Variant::Next, size) {
+        if let Some(line) = self.line_art(text, Variant::Next, size) {
+            let art = line.raster.as_ref();
             let x = self.lyric_x(art.width() as f32);
             let mut y = (self.next_base() as i32).max(min_top);
             // Si la siguiente va en dos renglones, se sube lo justo para no
@@ -3150,7 +3334,7 @@ impl Renderer {
                 self.warn("la línea siguiente no cabe en la región y se omite");
                 return;
             }
-            self.canvas.draw(&art, x, y, 0.45);
+            self.canvas.draw(art, x, y, 0.45);
         }
     }
 
@@ -3166,7 +3350,8 @@ impl Renderer {
         let lyric = self.lyric;
         let size = self.active_size() * 0.40;
 
-        if let Some((art, _)) = self.line_art(&cue.text, Variant::Next, size) {
+        if let Some(line) = self.line_art(&cue.text, Variant::Next, size) {
+            let art = line.raster.as_ref();
             let x = self.lyric_x(art.width() as f32);
             let y = self.prev_top() as i32;
             // La anterior también puede venir en dos renglones: sin este freno
@@ -3175,7 +3360,7 @@ impl Renderer {
                 self.warn("la línea anterior no cabe como contexto y se omite");
                 return;
             }
-            self.canvas.draw(&art, x, y, opacity);
+            self.canvas.draw(art, x, y, opacity);
         }
     }
 
@@ -3527,6 +3712,7 @@ impl Renderer {
             CachedArt {
                 raster: art.clone(),
                 wipe: None,
+                words: None,
             },
         );
         Some(art)
@@ -3766,6 +3952,7 @@ impl Renderer {
             CachedArt {
                 raster: art.clone(),
                 wipe: None,
+                words: None,
             },
         );
         Some(art)
@@ -4285,6 +4472,7 @@ impl Renderer {
                 CachedArt {
                     raster: art,
                     wipe: None,
+                    words: None,
                 },
             );
         }
@@ -4326,11 +4514,25 @@ impl Renderer {
             } else {
                 None
             };
-            self.cache_put(key.clone(), CachedArt { raster, wipe });
+            let words = if matches!(variant, Variant::Active) {
+                word_boxes(&raster, text).map(Arc::new)
+            } else {
+                None
+            };
+            self.cache_put(
+                key.clone(),
+                CachedArt {
+                    raster,
+                    wipe,
+                    words,
+                },
+            );
         }
-        self.cache
-            .get(&key)
-            .map(|entry| (entry.raster.clone(), entry.wipe))
+        self.cache.get(&key).map(|entry| LineArt {
+            raster: entry.raster.clone(),
+            wipe: entry.wipe,
+            words: entry.words.clone(),
+        })
     }
 
     fn render_line(&self, text: &str, variant: Variant, size: f32) -> Option<Raster> {
@@ -4339,6 +4541,11 @@ impl Renderer {
         if color.is_none() && editorial {
             color = Some(self.editorial.accent_hex());
         }
+        let next_color = self
+            .lyric_layout
+            .next_color
+            .as_deref()
+            .and_then(normalize_hex);
         let ink = editorial.then(|| self.editorial.ink_on_background());
         let requested_weight = self.lyric_layout.weight.numeric(self.lyric_font.weight);
         let has_face = self.lyric_font.weights.contains(&requested_weight);
@@ -4365,6 +4572,7 @@ impl Renderer {
                 self.lyric_layout.weight.faux()
             },
             color: color.as_deref(),
+            next_color: next_color.as_deref(),
             align: self.lyric_layout.align,
             line_height: self.lyric_layout.line_height.clamp(0.8, 1.4),
             tracking: self.lyric_layout.tracking.clamp(-6.0, 6.0),
@@ -5829,6 +6037,7 @@ mod tests {
             weight: 700,
             faux: 0.0,
             color: Some("#00FF00"),
+            next_color: None,
             align: TextAlign::Center,
             line_height: 1.0,
             tracking: 0.0,
@@ -5839,6 +6048,222 @@ mod tests {
         let next = line_svg("Hola", 100.0, Variant::Next, &style);
         assert!(next.contains("#D6D6D6"));
         assert!(!next.contains("#00FF00"));
+    }
+
+    #[test]
+    fn el_color_de_letra_siguiente_se_aplica_al_contexto() {
+        let look = Look::default();
+        let style = LineStyle {
+            look: &look,
+            family: "Sora",
+            weight: 700,
+            faux: 0.0,
+            color: Some("#FF0000"),
+            next_color: Some("#00FF00"),
+            align: TextAlign::Center,
+            line_height: 1.0,
+            tracking: 0.0,
+            ink: None,
+            stroke_scale: 0.0,
+            rotation: 0.0,
+        };
+        let next = line_svg("Hola", 100.0, Variant::Next, &style);
+        assert!(next.contains("fill=\"#00FF00\""), "{next}");
+        assert!(!next.contains("#D6D6D6"), "{next}");
+        assert!(!next.contains("#FF0000"), "{next}");
+        let wrapped = line_svg_wrapped("Hola", "mundo", 100.0, Variant::Next, &style);
+        assert!(wrapped.contains("fill=\"#00FF00\""), "{wrapped}");
+        assert!(!wrapped.contains("#D6D6D6"), "{wrapped}");
+    }
+
+    #[test]
+    fn el_barrido_por_palabra_avanza_en_orden_de_lectura() {
+        let text = "Mi viejo callejón ya no eres como ayer";
+        let raw = format!("[00:01.00] {text}\n[00:06.00] Otra línea distinta\n");
+        let doc = lrc::parse(&raw);
+        let mut r = build(&doc, 10_000);
+        let size = r.active_size();
+        let line = r
+            .line_art(text, Variant::Active, size)
+            .expect("la línea debe rasterizar");
+        let words = line.words.clone().expect("debe detectar las palabras");
+        assert_eq!(words.len(), text.split_whitespace().count());
+        for pair in words.windows(2) {
+            if pair[1].y == pair[0].y {
+                assert!(
+                    pair[1].x >= pair[0].x + pair[0].w,
+                    "las palabras no deben solaparse: {:?} vs {:?}",
+                    pair[0],
+                    pair[1]
+                );
+            } else {
+                assert!(
+                    pair[1].y > pair[0].y,
+                    "las palabras deben seguir el orden de lectura: {:?} vs {:?}",
+                    pair[0],
+                    pair[1]
+                );
+            }
+        }
+        // Todas las palabras deben medir algo y quedar dentro del raster.
+        for word in words.iter() {
+            assert!(word.w > 0 && word.h > 0);
+            assert!(word.x + word.w <= line.raster.width());
+            assert!(word.y + word.h <= line.raster.height());
+        }
+
+        let x = r.lyric_x(line.raster.width() as f32);
+        let y = (r.lyric.y + r.lyric.h * 0.34) as i32;
+        let words_for_draw = words.clone();
+        let changed = |progress: f32, rect: WordRect| {
+            let mut rr = build(&doc, 10_000);
+            rr.canvas.copy_from(&rr.board);
+            rr.draw_word_wipe_line(
+                line.raster.as_ref(),
+                words_for_draw.as_slice(),
+                x,
+                y,
+                1.0,
+                progress,
+            );
+            let width = rr.canvas.width() as usize;
+            let height = rr.canvas.height() as usize;
+            for py in rect.y..rect.y + rect.h {
+                for px in rect.x..rect.x + rect.w {
+                    let cx = x + px as i32;
+                    let cy = y + py as i32;
+                    if cx < 0 || cy < 0 || cx as usize >= width || cy as usize >= height {
+                        continue;
+                    }
+                    let index = (cy as usize * width + cx as usize) * 4;
+                    if rr.canvas.data()[index..index + 4] != rr.board.data()[index..index + 4] {
+                        return true;
+                    }
+                }
+            }
+            false
+        };
+
+        // Al inicio de la línea solo avanza la primera palabra.
+        assert!(changed(0.02, words[0]));
+        assert!(!changed(0.02, words[words.len() - 1]));
+        // A mitad de línea las primeras ya están y la última sigue pendiente.
+        assert!(changed(0.5, words[0]));
+        assert!(!changed(0.5, words[words.len() - 1]));
+        // Al final la última también se pinta.
+        assert!(changed(0.999, words[words.len() - 1]));
+    }
+
+    #[test]
+    fn el_barrido_por_palabra_tambien_reconoce_lineas_partidas() {
+        let text = "Cuando por la mañana se oye un lamento muy largo de verdad";
+        let raw = format!("[00:01.00] {text}\n");
+        let doc = lrc::parse(&raw);
+        let mut r = build(&doc, 10_000);
+        let size = r.active_size();
+        let line = r
+            .line_art(text, Variant::Active, size)
+            .expect("la línea debe rasterizar");
+        let words = line.words.expect("debe detectar palabras");
+        assert_eq!(words.len(), text.split_whitespace().count());
+        assert!(words.iter().all(|word| word.w > 0 && word.h > 0));
+    }
+
+    #[test]
+    fn highlight_y_colores_de_contexto_funcionan_en_todo_el_catalogo() {
+        let doc = lrc::parse(
+            "[00:01.00] Mi viejo callejón ya no eres como ayer\n\
+             [00:05.00] Otra línea distinta\n\
+             [00:09.00] Tercera línea final\n",
+        );
+        for entry in crate::template_catalog() {
+            if entry.hidden || entry.id == crate::ROCKOLA_TEMPLATE_ID {
+                continue;
+            }
+            let template = crate::embedded_template(&entry.id).expect("plantilla");
+            let skin = Skin::embedded_for(&entry.id);
+            let look = crate::manifest_look(&template);
+            let spec = if entry.format == "vertical" {
+                RenderSpec {
+                    width: 360,
+                    height: 640,
+                    fps: 30,
+                    crf: 28,
+                }
+            } else {
+                RenderSpec {
+                    width: 640,
+                    height: 360,
+                    fps: 30,
+                    crf: 28,
+                }
+            };
+            let frame = |highlight: HighlightMode, layout: LyricLayout, t_ms: i64| {
+                let mut renderer = crate::renderer_from_look(
+                    &skin,
+                    &spec,
+                    &template,
+                    &doc,
+                    30_000,
+                    &Meta::default(),
+                    None,
+                    &look,
+                    None,
+                    None,
+                    None,
+                    &[],
+                    30_000,
+                )
+                .expect("compositor");
+                renderer = renderer.with_highlight(highlight).with_lyric_layout(layout);
+                renderer.compose(t_ms).data().to_vec()
+            };
+            let base = LyricLayout {
+                lines: 3,
+                ..LyricLayout::default()
+            };
+            let wipe = frame(HighlightMode::Wipe, base.clone(), 2_500);
+            let full = frame(HighlightMode::Full, base.clone(), 2_500);
+            let word = frame(HighlightMode::Word, base.clone(), 2_500);
+            assert!(
+                wipe != full,
+                "{}: barrido y completo deben diferir",
+                entry.id
+            );
+            assert!(
+                wipe != word,
+                "{}: el barrido por palabra debe diferir del continuo",
+                entry.id
+            );
+
+            let base_frame = frame(HighlightMode::Full, base.clone(), 6_500);
+            let active = frame(
+                HighlightMode::Full,
+                LyricLayout {
+                    color: Some("#FF0000".into()),
+                    ..base.clone()
+                },
+                6_500,
+            );
+            let context = frame(
+                HighlightMode::Full,
+                LyricLayout {
+                    next_color: Some("#00FF00".into()),
+                    ..base.clone()
+                },
+                6_500,
+            );
+            assert!(
+                base_frame != active,
+                "{}: el color de la letra activa no tiene efecto",
+                entry.id
+            );
+            assert!(
+                base_frame != context,
+                "{}: el color de la línea siguiente/anterior no tiene efecto",
+                entry.id
+            );
+        }
     }
 
     #[test]
@@ -6390,14 +6815,14 @@ mod tests {
     fn la_linea_larga_se_ajusta_al_ancho() {
         let doc = doc();
         let mut r = build(&doc, 10_000);
-        let (art, _) = r
+        let line = r
             .line_art(
                 "Cuando por la mañana se oye un lamento muy largo de verdad",
                 Variant::Active,
                 124.0,
             )
             .expect("debe rasterizar");
-        assert!(art.width() as f32 <= r.lyric.w + 1.0);
+        assert!(line.raster.width() as f32 <= r.lyric.w + 1.0);
     }
 
     #[test]

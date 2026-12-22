@@ -64,7 +64,7 @@
       "label": "Subrayado"
     },
     "highlight": {
-      "kind": { "type": "choice", "options": ["wipe", "full"] },
+      "kind": { "type": "choice", "options": ["wipe", "full", "word"] },
       "default": "wipe",
       "label": "Resaltado"
     },
