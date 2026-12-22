@@ -46,8 +46,9 @@ pub use renderer::{MetaField, MetaOverride, MetaOverrides};
 pub use renderer::{RockolaCueView, RockolaSegmentView};
 pub use skin::Skin;
 pub use templates::{
-    embedded_template, rockola_template_id, template_catalog, TemplateOption,
-    LEGACY_ROCKOLA_TEMPLATE_ID, ROCKOLA_TEMPLATE_ID,
+    embedded_template, rockola_template_catalog, rockola_template_id, template_catalog,
+    RockolaTemplateOption, TemplateOption, LEGACY_ROCKOLA_TEMPLATE_ID, ROCKOLA_PERFIL_TEMPLATE_ID,
+    ROCKOLA_TEMPLATE_ID,
 };
 
 /// Plan inmutable que describe cómo se dibuja un proyecto.

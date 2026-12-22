@@ -1057,6 +1057,11 @@ fn rockola_read_images(project: &RockolaProject, base: &std::path::Path) -> Rock
 fn rockola_template(project: &RockolaProject) -> Result<Template, String> {
     let template_id = kumbia_render::rockola_template_id(&project.template.id);
     let mut template = kumbia_render::embedded_template(template_id).map_err(|e| e.to_string())?;
+    if !template.layout.is_rockola() {
+        return Err(format!(
+            "la plantilla {template_id} no es una plantilla del formato Rockola"
+        ));
+    }
     for (key, value) in &project.template.params {
         if let Some(spec) = template.params.get_mut(key) {
             spec.default = value.clone();
@@ -1179,8 +1184,9 @@ async fn load_rockola_project(
             MAX_ROCKOLA_BYTES,
             "el proyecto rockola",
         )?;
-        let project: RockolaProject = serde_json::from_str(&raw)
+        let mut project: RockolaProject = serde_json::from_str(&raw)
             .map_err(|e| format!("el proyecto rockola no se pudo leer: {e}"))?;
+        project.template.id = kumbia_render::rockola_template_id(&project.template.id).to_string();
         project.validate()?;
         let base = std::path::Path::new(&path)
             .parent()
@@ -1277,6 +1283,7 @@ async fn save_rockola_project(
     let rockola_lock = Arc::clone(&state.rockola);
     tauri::async_runtime::spawn_blocking(move || -> Result<RockolaView, String> {
         let mut project = project;
+        project.template.id = kumbia_render::rockola_template_id(&project.template.id).to_string();
         project.validate()?;
         let mut slot = lock_session(&rockola_lock)?;
         let base = std::path::Path::new(&path)
@@ -1329,6 +1336,42 @@ fn rockola_rebase_paths(project: &mut RockolaProject, old_base: &std::path::Path
     for cue in &mut project.photo_cues {
         rebase(&mut cue.image_path);
     }
+}
+
+/// Cambia la plantilla de la rockola abierta y reconstruye su preview en
+/// memoria. El proyecto se guarda en disco recién cuando el usuario guarda o
+/// exporta, igual que el resto de los cambios del editor.
+#[tauri::command]
+async fn set_rockola_template(
+    template_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let canonical = kumbia_render::rockola_template_id(&template_id).to_string();
+    if !kumbia_render::rockola_template_catalog()
+        .iter()
+        .any(|item| item.id == canonical)
+    {
+        return Err(format!(
+            "la plantilla {template_id} no es una plantilla del formato Rockola"
+        ));
+    }
+    let rockola_lock = Arc::clone(&state.rockola);
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let mut slot = lock_session(&rockola_lock)?;
+        let session = slot.as_mut().ok_or("no hay rockola abierta")?;
+        if session.project.template.id == canonical {
+            return Ok(());
+        }
+        let mut trial = session.project.clone();
+        trial.template.id = canonical;
+        trial.validate()?;
+        let (fresh, _) = build_rockola_preview(&trial, &session.base_dir, session.preview_width)?;
+        session.project = trial;
+        session.preview = fresh;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("no se pudo cambiar la plantilla de la rockola: {e}"))?
 }
 
 /// Fotograma de la rockola en el instante pedido (mismo formato que `preview_frame`).
@@ -2320,6 +2363,12 @@ fn list_templates() -> Vec<kumbia_render::TemplateOption> {
     kumbia_render::template_catalog()
 }
 
+/// Plantillas elegibles para el formato Rockola, en el orden del catálogo.
+#[tauri::command]
+fn list_rockola_templates() -> Vec<kumbia_render::RockolaTemplateOption> {
+    kumbia_render::rockola_template_catalog()
+}
+
 /// Devuelve las familias declaradas en `templates/familias/`: identidad y
 /// menús que la ventana renderiza sin familias escritas en su código.
 #[tauri::command]
@@ -2591,9 +2640,11 @@ pub fn run() {
             load_rockola_project,
             new_rockola_project,
             save_rockola_project,
+            set_rockola_template,
             rockola_preview_frame,
             export_rockola,
             list_templates,
+            list_rockola_templates,
             list_families,
             end_screen_video,
             list_editorial_palettes,
@@ -2933,15 +2984,127 @@ mod tests {
             }
         }
         let catalog = kumbia_render::template_catalog();
-        assert_eq!(catalog.len(), 10, "las 9 de canción más la de rockola");
+        assert_eq!(catalog.len(), 11, "las 9 de canción más las 2 de rockola");
         assert!(catalog.iter().all(|item| item.family != "chicha"));
-        let rockola = catalog
-            .iter()
-            .find(|item| item.id == kumbia_render::ROCKOLA_TEMPLATE_ID)
-            .expect("la plantilla de rockola debe existir");
-        assert!(rockola.hidden, "la rockola no se ofrece en canciones");
-        assert_eq!(rockola.family, "lyrics");
+        for id in [
+            kumbia_render::ROCKOLA_TEMPLATE_ID,
+            kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID,
+        ] {
+            let rockola = catalog
+                .iter()
+                .find(|item| item.id == id)
+                .unwrap_or_else(|| panic!("la plantilla de rockola {id} debe existir"));
+            assert!(rockola.hidden, "{id}: no se ofrece en canciones");
+            assert_eq!(rockola.family, "lyrics");
+        }
         assert!(catalog.iter().all(|item| item.id != "RB"));
+    }
+
+    #[test]
+    fn el_formato_rockola_lista_sus_plantillas_y_rechaza_las_de_cancion() {
+        let opciones = list_rockola_templates();
+        let ids: Vec<&str> = opciones.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                kumbia_render::ROCKOLA_TEMPLATE_ID,
+                kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID
+            ]
+        );
+
+        let mut proyecto = RockolaProject {
+            schema: ROCKOLA_SCHEMA,
+            kind: PieceKind::Rockola,
+            audio: AudioRef {
+                path: "audio.mp3".into(),
+                duration_ms: 1_000,
+            },
+            template: TemplateRef {
+                id: kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID.into(),
+                params: Default::default(),
+            },
+            render: RenderSpec {
+                width: 1920,
+                height: 1080,
+                fps: 30,
+                crf: 20,
+            },
+            segments: vec![kumbia_core::RockolaSegment {
+                start_ms: 0,
+                end_ms: 1_000,
+                meta: Meta::default(),
+                artwork_path: None,
+                artist_photo_path: None,
+                lyric_lines: Vec::new(),
+            }],
+            photo_cues: Vec::new(),
+        };
+        let template = rockola_template(&proyecto).expect("la plantilla nueva es válida");
+        assert_eq!(template.layout, kumbia_core::TemplateLayout::RockolaPerfil);
+        proyecto.template.id = "LYRICS_H_DER".into();
+        assert!(rockola_template(&proyecto)
+            .unwrap_err()
+            .contains("no es una plantilla del formato Rockola"));
+        proyecto.template.id = kumbia_render::LEGACY_ROCKOLA_TEMPLATE_ID.into();
+        assert!(rockola_template(&proyecto).is_ok());
+    }
+
+    #[test]
+    fn la_vista_previa_de_rockola_acepta_todas_sus_plantillas() {
+        let base = std::env::temp_dir();
+        for id in [
+            kumbia_render::ROCKOLA_TEMPLATE_ID,
+            kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID,
+        ] {
+            let proyecto = RockolaProject {
+                schema: ROCKOLA_SCHEMA,
+                kind: PieceKind::Rockola,
+                audio: AudioRef {
+                    path: "audio.mp3".into(),
+                    duration_ms: 2_000,
+                },
+                template: TemplateRef {
+                    id: id.into(),
+                    params: Default::default(),
+                },
+                render: RenderSpec {
+                    width: 1920,
+                    height: 1080,
+                    fps: 30,
+                    crf: 20,
+                },
+                segments: vec![
+                    kumbia_core::RockolaSegment {
+                        start_ms: 0,
+                        end_ms: 1_000,
+                        meta: Meta {
+                            title: Some("Uno".into()),
+                            artist: Some("Artista".into()),
+                            album: Some("Álbum".into()),
+                            year: Some(2001),
+                            ..Meta::default()
+                        },
+                        artwork_path: None,
+                        artist_photo_path: None,
+                        lyric_lines: Vec::new(),
+                    },
+                    kumbia_core::RockolaSegment {
+                        start_ms: 1_000,
+                        end_ms: 2_000,
+                        meta: Meta::default(),
+                        artwork_path: None,
+                        artist_photo_path: None,
+                        lyric_lines: Vec::new(),
+                    },
+                ],
+                photo_cues: Vec::new(),
+            };
+            let (mut preview, warnings) =
+                build_rockola_preview(&proyecto, &base, 640).expect("preview de rockola");
+            assert!(warnings.is_empty(), "{id}: {warnings:?}");
+            let frame = preview.compose(500);
+            assert_eq!((frame.width(), frame.height()), (640, 360), "{id}");
+        }
     }
 
     #[test]

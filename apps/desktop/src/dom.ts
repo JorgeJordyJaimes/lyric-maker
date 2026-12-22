@@ -4,6 +4,7 @@ export const el = {
   pick: $<HTMLButtonElement>("pick"),
   pickRockola: $<HTMLButtonElement>("pick-rockola"),
   rockolaStatus: $<HTMLParagraphElement>("rockola-status"),
+  rockolaTemplate: $<HTMLSelectElement>("rockola-template"),
   rockolaNew: $<HTMLButtonElement>("rockola-new"),
   rockolaOpen: $<HTMLButtonElement>("rockola-open"),
   rockolaSave: $<HTMLButtonElement>("rockola-save"),

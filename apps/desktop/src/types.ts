@@ -256,6 +256,11 @@ export type ProjectView = {
   sidecar_warning: string | null;
 };
 
+export type RockolaTemplateOption = {
+  id: string;
+  name: string;
+};
+
 export type RockolaLine = {
   text: string;
   start_ms: number | null;

@@ -32,6 +32,11 @@ const EDITORIAL_LYRIC_FONT: &[u8] =
 /// foto de segmento; nunca se ve un collage ni un marco chicha.
 const ROCKOLA_BOARD: &str = include_str!("../../../templates/ROCKOLA_ARTISTA/layers/board.svg");
 
+/// Fondo de la plantilla de perfil: azul con degradado suave y un panel
+/// derecho apenas diferenciado, visible donde no llega la foto.
+const ROCKOLA_PERFIL_BOARD: &str =
+    include_str!("../../../templates/ROCKOLA_PERFIL/layers/board.svg");
+
 const DEFAULT_STICKER: &str =
     include_str!("../../../templates/LYRICS_BASE/layers/sticker-letra.svg");
 const DEFAULT_NOTE: &str = include_str!("../../../templates/LYRICS_BASE/layers/note.svg");
@@ -71,11 +76,16 @@ impl Skin {
     /// Permite que la app de escritorio empaquete todas las plantillas dentro
     /// del binario sin perder la pizarra propia de cada diseño.
     pub fn embedded_for(template_id: &str) -> Self {
-        if template_id == crate::templates::ROCKOLA_TEMPLATE_ID {
+        let rockola_board = match template_id {
+            crate::templates::ROCKOLA_TEMPLATE_ID => Some(ROCKOLA_BOARD),
+            crate::templates::ROCKOLA_PERFIL_TEMPLATE_ID => Some(ROCKOLA_PERFIL_BOARD),
+            _ => None,
+        };
+        if let Some(board) = rockola_board {
             // La referencia de la rockola es una interfaz limpia sobre la foto:
             // sin collage, sin marco y sin wordmark de esquina.
             let mut skin = Self::embedded();
-            skin.board_svg = ROCKOLA_BOARD.to_string();
+            skin.board_svg = board.to_string();
             skin.wordmark_png = None;
             skin.note_svg = None;
             skin.sticker_svg = None;
@@ -265,6 +275,16 @@ mod tests {
         assert!(skin.wordmark_png.is_none());
         assert!(skin.sticker_svg.is_none());
         assert!(!skin.lyric_font.is_empty());
+    }
+
+    #[test]
+    fn el_perfil_de_rockola_tiene_su_tablero_y_no_carga_capas_chicha() {
+        let skin = Skin::embedded_for(crate::ROCKOLA_PERFIL_TEMPLATE_ID);
+        assert!(skin.board_svg.contains("rockola-bg"));
+        assert_ne!(skin.board_svg, ROCKOLA_BOARD);
+        assert!(skin.note_svg.is_none());
+        assert!(skin.wordmark_png.is_none());
+        assert!(skin.sticker_svg.is_none());
     }
 
     #[test]

@@ -238,6 +238,19 @@ pub enum TemplateLayout {
     /// inferior. Los datos vienen de la programación por segmentos/cues del
     /// proyecto rockola, no de un proyecto de canción.
     RockolaRb,
+    /// Rockola sin letra con foto a la izquierda y panel de perfil a la
+    /// derecha: pestañas, canciones populares, mosaico de álbumes y
+    /// reproductor inferior. También vive de la programación por segmentos y
+    /// cues de un proyecto rockola.
+    RockolaPerfil,
+}
+
+impl TemplateLayout {
+    /// Las plantillas de rockola no son plantillas de canción: no tienen letra
+    /// ni se ofrecen en el selector de canciones.
+    pub fn is_rockola(self) -> bool {
+        matches!(self, Self::RockolaRb | Self::RockolaPerfil)
+    }
 }
 
 /// Manifiesto completo de una plantilla.
@@ -344,9 +357,9 @@ impl Template {
                 return Err(TemplateError::InvalidRegion(name.clone()));
             }
         }
-        // La rockola sin letra (R-B) no tiene región de letra: su contenido
+        // Las plantillas de rockola no tienen región de letra: su contenido
         // es la programación de segmentos/cues, no versos.
-        if self.layout != TemplateLayout::RockolaRb && self.region("lyric").is_none() {
+        if !self.layout.is_rockola() && self.region("lyric").is_none() {
             return Err(TemplateError::MissingRegion("lyric".into()));
         }
 
@@ -517,6 +530,17 @@ mod tests {
         value["layout"] = json!("split_player");
         let parsed: Template = serde_json::from_value(value).unwrap();
         assert_eq!(parsed.layout, TemplateLayout::SplitPlayer);
+    }
+
+    #[test]
+    fn layout_rockola_perfil_se_lee_y_no_exige_letra() {
+        let mut value = serde_json::to_value(manifest()).unwrap();
+        value["layout"] = json!("rockola_perfil");
+        value["regions"].as_object_mut().unwrap().remove("lyric");
+        let parsed: Template = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.layout, TemplateLayout::RockolaPerfil);
+        assert!(parsed.layout.is_rockola());
+        assert!(parsed.validate().is_ok());
     }
 
     #[test]

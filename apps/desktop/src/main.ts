@@ -57,6 +57,7 @@ import type {
   RockolaLine,
   RockolaProject,
   RockolaSegment,
+  RockolaTemplateOption,
   RockolaView,
   TagSaveResult,
   TemplateOption,
@@ -226,6 +227,7 @@ el.checkUpdates.addEventListener("click", () => void checkForUpdates(true));
 
 let project: ProjectView | null = null;
 let templates: TemplateOption[] = [];
+let rockolaTemplates: RockolaTemplateOption[] = [];
 let fontCatalog: FontCatalog = { bundled: [], system: [] };
 let metaOverrides: Record<string, MetaOverride> = {};
 let subscribeUrl: string | null = null;
@@ -1879,6 +1881,21 @@ function parseRockolaLyrics(text: string): RockolaLine[] {
   });
 }
 
+/** Llena el selector de plantillas del formato Rockola. */
+function populateRockolaTemplates(selectedId?: string | null) {
+  const current = selectedId ?? el.rockolaTemplate.value;
+  el.rockolaTemplate.replaceChildren();
+  for (const template of rockolaTemplates) {
+    const opt = document.createElement("option");
+    opt.value = template.id;
+    opt.textContent = template.name;
+    el.rockolaTemplate.appendChild(opt);
+  }
+  if (current && [...el.rockolaTemplate.options].some((opt) => opt.value === current)) {
+    el.rockolaTemplate.value = current;
+  }
+}
+
 function rockolaRelPath(abs: string): string {
   if (!rockola) return abs;
   const norm = (s: string) => s.replace(/\//g, "\\");
@@ -1891,6 +1908,7 @@ function rockolaRelPath(abs: string): string {
 
 function renderRockolaEditor() {
   if (!rockola) return;
+  populateRockolaTemplates(rockola.project.template.id);
   const segHtml = rockola.project.segments
     .map((seg, i) => {
       const sec = (ms: number) => (ms / 1000).toFixed(1);
@@ -1984,6 +2002,8 @@ function clearRockolaPanel() {
   el.rockolaStatus.textContent = "Sin proyecto rockola cargado.";
   el.rockolaSegments.replaceChildren();
   el.rockolaCues.replaceChildren();
+  el.rockolaTemplate.replaceChildren();
+  el.rockolaTemplate.disabled = true;
   el.rockolaSave.disabled = true;
   el.rockolaExport.disabled = true;
   el.rockolaAddSegment.disabled = true;
@@ -2039,6 +2059,7 @@ function enterRockola(view: RockolaView) {
   el.total.textContent = mmss(view.project.audio.duration_ms);
   el.play.disabled = false;
   el.stop.disabled = false;
+  el.rockolaTemplate.disabled = false;
   el.rockolaSave.disabled = false;
   el.rockolaExport.disabled = false;
   el.rockolaAddSegment.disabled = false;
@@ -2127,6 +2148,21 @@ el.rockolaNew.addEventListener("click", async () => {
     enterRockola(await invoke<RockolaView>("new_rockola_project", { audioPath: path }));
   } catch (e) {
     setStatus(`No se pudo crear la rockola: ${e}`, "error");
+  }
+});
+
+el.rockolaTemplate.addEventListener("change", async () => {
+  if (!rockola) return;
+  const next = el.rockolaTemplate.value;
+  const previous = rockola.project.template.id;
+  try {
+    await invoke("set_rockola_template", { templateId: next });
+    rockola.project.template.id = next;
+    setStatus("Plantilla de rockola cambiada.");
+    void requestFrame(Number(el.scrub.value), true);
+  } catch (e) {
+    el.rockolaTemplate.value = previous;
+    setStatus(`No se pudo cambiar la plantilla: ${e}`, "error");
   }
 });
 
@@ -3244,12 +3280,15 @@ function populateFonts(selected?: string | null) {
 /** Carga las plantillas disponibles al arrancar. */
 (async () => {
   try {
-    const [list, familyList, palettes] = await Promise.all([
+    const [list, rockolaList, familyList, palettes] = await Promise.all([
       invoke<TemplateOption[]>("list_templates"),
+      invoke<RockolaTemplateOption[]>("list_rockola_templates"),
       invoke<FamilyInfo[]>("list_families"),
       invoke<EditorialPalette[]>("list_editorial_palettes"),
     ]);
     templates = list;
+    rockolaTemplates = rockolaList;
+    populateRockolaTemplates();
     families = familyList;
     editorialPalettes = palettes;
     renderEditorialPalettes();

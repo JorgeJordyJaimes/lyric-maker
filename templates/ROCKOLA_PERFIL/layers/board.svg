@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="rockola-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#254863"/>
+      <stop offset="0.52" stop-color="#33688B"/>
+      <stop offset="1" stop-color="#2B5878"/>
+    </linearGradient>
+    <linearGradient id="rockola-panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3A7194" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#274E6C" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#rockola-bg)"/>
+  <rect x="1140" y="0" width="780" height="972" fill="url(#rockola-panel)"/>
+</svg>

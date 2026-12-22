@@ -13,6 +13,10 @@ use crate::RenderError;
 /// segmentos y épocas, por eso queda oculta en el selector de canciones.
 pub const ROCKOLA_TEMPLATE_ID: &str = "ROCKOLA_ARTISTA";
 
+/// Plantilla de rockola con foto a la izquierda y panel de perfil a la
+/// derecha, calcada de la referencia visual del formato.
+pub const ROCKOLA_PERFIL_TEMPLATE_ID: &str = "ROCKOLA_PERFIL";
+
 /// Identificador anterior de la plantilla de rockola. Se acepta al cargar un
 /// proyecto rockola viejo, pero no se usa en proyectos nuevos.
 pub const LEGACY_ROCKOLA_TEMPLATE_ID: &str = "RB";
@@ -98,6 +102,12 @@ const CATALOG: &[TemplateEntry] = &[
         format: "landscape",
         counterpart: ROCKOLA_TEMPLATE_ID,
         manifest: include_str!("../../../templates/ROCKOLA_ARTISTA/manifest.json"),
+    },
+    TemplateEntry {
+        id: ROCKOLA_PERFIL_TEMPLATE_ID,
+        format: "landscape",
+        counterpart: ROCKOLA_PERFIL_TEMPLATE_ID,
+        manifest: include_str!("../../../templates/ROCKOLA_PERFIL/manifest.json"),
     },
 ];
 
@@ -192,7 +202,7 @@ pub fn template_catalog() -> Vec<TemplateOption> {
                 glossy: t.glossy,
                 panel_gradient: t.panel_gradient,
                 has_artwork_fit: t.param_default("artwork_fit").is_some(),
-                hidden: t.id == ROCKOLA_TEMPLATE_ID,
+                hidden: t.layout.is_rockola(),
                 framing: t.framing,
                 fonts: match t.params.get("font").map(|spec| &spec.kind) {
                     Some(kumbia_core::template::ParamKind::Choice { options }) => options.clone(),
@@ -267,6 +277,29 @@ pub fn template_catalog() -> Vec<TemplateOption> {
         .collect()
 }
 
+/// Opción de plantilla para el selector del formato Rockola.
+#[derive(Debug, Clone, Serialize)]
+pub struct RockolaTemplateOption {
+    pub id: String,
+    pub name: String,
+}
+
+/// Lista las plantillas disponibles para el formato Rockola, en el orden del
+/// catálogo. Las incorporaciones futuras solo agregan su manifiesto y su
+/// entrada en `CATALOG` con un layout de rockola.
+pub fn rockola_template_catalog() -> Vec<RockolaTemplateOption> {
+    CATALOG
+        .iter()
+        .filter_map(|entry| {
+            let t: Template = serde_json::from_str(entry.manifest).ok()?;
+            t.layout.is_rockola().then_some(RockolaTemplateOption {
+                id: t.id,
+                name: t.name,
+            })
+        })
+        .collect()
+}
+
 /// Carga el manifiesto embebido de la plantilla indicada.
 pub fn embedded_template(id: &str) -> Result<Template, RenderError> {
     let entry = CATALOG
@@ -288,13 +321,16 @@ mod tests {
     #[test]
     fn todas_las_plantillas_del_catalogo_son_validas_y_tienen_piel() {
         let catalog = template_catalog();
-        assert_eq!(catalog.len(), 10);
+        assert_eq!(catalog.len(), 11);
         let hidden: Vec<&str> = catalog
             .iter()
             .filter(|item| item.hidden)
             .map(|item| item.id.as_str())
             .collect();
-        assert_eq!(hidden, vec![ROCKOLA_TEMPLATE_ID]);
+        assert_eq!(
+            hidden,
+            vec![ROCKOLA_TEMPLATE_ID, ROCKOLA_PERFIL_TEMPLATE_ID]
+        );
 
         let mut ids = HashSet::new();
         for item in &catalog {
@@ -304,7 +340,7 @@ mod tests {
 
             // Verifica que cada plantilla tenga su contraparte en el otro formato.
             // La rockola es solo 16:9 y no tiene contraparte vertical.
-            if item.id != ROCKOLA_TEMPLATE_ID {
+            if !template.layout.is_rockola() {
                 let pair = embedded_template(&item.counterpart).expect("debe existir contraparte");
                 assert_ne!(
                     pair.format.width >= pair.format.height,
@@ -563,6 +599,25 @@ mod tests {
             .find(|item| item.id == ROCKOLA_TEMPLATE_ID)
             .expect("la plantilla de rockola está en el catálogo");
         assert!(item.hidden, "no debe ofrecerse en el selector de canciones");
+    }
+
+    #[test]
+    fn el_catalogo_de_rockola_lista_todas_sus_plantillas() {
+        let templates = rockola_template_catalog();
+        let ids: Vec<&str> = templates.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec![ROCKOLA_TEMPLATE_ID, ROCKOLA_PERFIL_TEMPLATE_ID]);
+        assert!(templates.iter().all(|t| !t.name.trim().is_empty()));
+
+        let perfil = embedded_template(ROCKOLA_PERFIL_TEMPLATE_ID).expect("perfil");
+        assert_eq!(perfil.layout, TemplateLayout::RockolaPerfil);
+        assert_eq!(
+            rockola_template_id("ROCKOLA_PERFIL"),
+            ROCKOLA_PERFIL_TEMPLATE_ID
+        );
+        assert!(template_catalog()
+            .iter()
+            .filter(|item| item.id == ROCKOLA_TEMPLATE_ID || item.id == ROCKOLA_PERFIL_TEMPLATE_ID)
+            .all(|item| item.hidden));
     }
 
     #[test]
