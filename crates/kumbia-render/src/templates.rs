@@ -17,6 +17,10 @@ pub const ROCKOLA_TEMPLATE_ID: &str = "ROCKOLA_ARTISTA";
 /// derecha, calcada de la referencia visual del formato.
 pub const ROCKOLA_PERFIL_TEMPLATE_ID: &str = "ROCKOLA_PERFIL";
 
+/// Plantilla de rockola editorial: portada con vinilo, letra de la canción
+/// activa, listado completo y pasarela de álbumes.
+pub const ROCKOLA_EDITORIAL_TEMPLATE_ID: &str = "ROCKOLA_EDITORIAL";
+
 /// Identificador anterior de la plantilla de rockola. Se acepta al cargar un
 /// proyecto rockola viejo, pero no se usa en proyectos nuevos.
 pub const LEGACY_ROCKOLA_TEMPLATE_ID: &str = "RB";
@@ -109,6 +113,12 @@ const CATALOG: &[TemplateEntry] = &[
         counterpart: ROCKOLA_PERFIL_TEMPLATE_ID,
         manifest: include_str!("../../../templates/ROCKOLA_PERFIL/manifest.json"),
     },
+    TemplateEntry {
+        id: ROCKOLA_EDITORIAL_TEMPLATE_ID,
+        format: "landscape",
+        counterpart: ROCKOLA_EDITORIAL_TEMPLATE_ID,
+        manifest: include_str!("../../../templates/ROCKOLA_EDITORIAL/manifest.json"),
+    },
 ];
 
 /// Descripción resumida de una plantilla para la interfaz.
@@ -141,6 +151,8 @@ pub struct TemplateOption {
     pub has_artwork_fit: bool,
     /// Sigue embebida para proyectos viejos, pero no se ofrece en el selector.
     pub hidden: bool,
+    /// Plantilla del formato Rockola (se elige en su propio selector).
+    pub rockola: bool,
     /// Permite encuadre manual de la portada también en horizontal.
     pub framing: bool,
     /// Fuentes empaquetadas permitidas por esta familia. Vacío = catálogo completo.
@@ -203,6 +215,7 @@ pub fn template_catalog() -> Vec<TemplateOption> {
                 panel_gradient: t.panel_gradient,
                 has_artwork_fit: t.param_default("artwork_fit").is_some(),
                 hidden: t.layout.is_rockola(),
+                rockola: t.layout.is_rockola(),
                 framing: t.framing,
                 fonts: match t.params.get("font").map(|spec| &spec.kind) {
                     Some(kumbia_core::template::ParamKind::Choice { options }) => options.clone(),
@@ -321,7 +334,7 @@ mod tests {
     #[test]
     fn todas_las_plantillas_del_catalogo_son_validas_y_tienen_piel() {
         let catalog = template_catalog();
-        assert_eq!(catalog.len(), 11);
+        assert_eq!(catalog.len(), 12);
         let hidden: Vec<&str> = catalog
             .iter()
             .filter(|item| item.hidden)
@@ -329,7 +342,11 @@ mod tests {
             .collect();
         assert_eq!(
             hidden,
-            vec![ROCKOLA_TEMPLATE_ID, ROCKOLA_PERFIL_TEMPLATE_ID]
+            vec![
+                ROCKOLA_TEMPLATE_ID,
+                ROCKOLA_PERFIL_TEMPLATE_ID,
+                ROCKOLA_EDITORIAL_TEMPLATE_ID
+            ]
         );
 
         let mut ids = HashSet::new();
@@ -605,19 +622,37 @@ mod tests {
     fn el_catalogo_de_rockola_lista_todas_sus_plantillas() {
         let templates = rockola_template_catalog();
         let ids: Vec<&str> = templates.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, vec![ROCKOLA_TEMPLATE_ID, ROCKOLA_PERFIL_TEMPLATE_ID]);
+        assert_eq!(
+            ids,
+            vec![
+                ROCKOLA_TEMPLATE_ID,
+                ROCKOLA_PERFIL_TEMPLATE_ID,
+                ROCKOLA_EDITORIAL_TEMPLATE_ID
+            ]
+        );
         assert!(templates.iter().all(|t| !t.name.trim().is_empty()));
 
         let perfil = embedded_template(ROCKOLA_PERFIL_TEMPLATE_ID).expect("perfil");
         assert_eq!(perfil.layout, TemplateLayout::RockolaPerfil);
+        let editorial = embedded_template(ROCKOLA_EDITORIAL_TEMPLATE_ID).expect("editorial");
+        assert_eq!(editorial.layout, TemplateLayout::RockolaEditorial);
         assert_eq!(
-            rockola_template_id("ROCKOLA_PERFIL"),
-            ROCKOLA_PERFIL_TEMPLATE_ID
+            rockola_template_id("ROCKOLA_EDITORIAL"),
+            ROCKOLA_EDITORIAL_TEMPLATE_ID
         );
         assert!(template_catalog()
             .iter()
-            .filter(|item| item.id == ROCKOLA_TEMPLATE_ID || item.id == ROCKOLA_PERFIL_TEMPLATE_ID)
+            .filter(|item| item.rockola)
             .all(|item| item.hidden));
+        assert!(template_catalog()
+            .iter()
+            .filter(|item| !item.rockola)
+            .all(|item| !item.hidden && !item.id.starts_with("ROCKOLA_")));
+        // La pasarela termina justo antes de que empiece el panel derecho.
+        let carousel = editorial.region("carousel").expect("carousel");
+        let index = editorial.region("index").expect("index");
+        assert!(carousel.x + carousel.w <= index.x + 1e-4);
+        assert!((carousel.x - editorial.region("album_cover").unwrap().x).abs() < 0.05);
     }
 
     #[test]

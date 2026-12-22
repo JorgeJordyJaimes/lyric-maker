@@ -140,6 +140,7 @@ export type TemplateOption = {
   panel_gradient: boolean;
   has_artwork_fit: boolean;
   hidden: boolean;
+  rockola: boolean;
   framing: boolean;
   fonts: string[];
   default_font: string | null;

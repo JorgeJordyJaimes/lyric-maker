@@ -37,6 +37,11 @@ const ROCKOLA_BOARD: &str = include_str!("../../../templates/ROCKOLA_ARTISTA/lay
 const ROCKOLA_PERFIL_BOARD: &str =
     include_str!("../../../templates/ROCKOLA_PERFIL/layers/board.svg");
 
+/// Fondo editorial rosa pálido con la hoja clara, el panel derecho y la zona
+/// de la pasarela.
+const ROCKOLA_EDITORIAL_BOARD: &str =
+    include_str!("../../../templates/ROCKOLA_EDITORIAL/layers/board.svg");
+
 const DEFAULT_STICKER: &str =
     include_str!("../../../templates/LYRICS_BASE/layers/sticker-letra.svg");
 const DEFAULT_NOTE: &str = include_str!("../../../templates/LYRICS_BASE/layers/note.svg");
@@ -79,6 +84,7 @@ impl Skin {
         let rockola_board = match template_id {
             crate::templates::ROCKOLA_TEMPLATE_ID => Some(ROCKOLA_BOARD),
             crate::templates::ROCKOLA_PERFIL_TEMPLATE_ID => Some(ROCKOLA_PERFIL_BOARD),
+            crate::templates::ROCKOLA_EDITORIAL_TEMPLATE_ID => Some(ROCKOLA_EDITORIAL_BOARD),
             _ => None,
         };
         if let Some(board) = rockola_board {
@@ -282,6 +288,16 @@ mod tests {
         let skin = Skin::embedded_for(crate::ROCKOLA_PERFIL_TEMPLATE_ID);
         assert!(skin.board_svg.contains("rockola-bg"));
         assert_ne!(skin.board_svg, ROCKOLA_BOARD);
+        assert!(skin.note_svg.is_none());
+        assert!(skin.wordmark_png.is_none());
+        assert!(skin.sticker_svg.is_none());
+    }
+
+    #[test]
+    fn la_rockola_editorial_tiene_su_tablero_claro_sin_capas_chicha() {
+        let skin = Skin::embedded_for(crate::ROCKOLA_EDITORIAL_TEMPLATE_ID);
+        assert!(skin.board_svg.contains("editorial-bg"));
+        assert_ne!(skin.board_svg, ROCKOLA_PERFIL_BOARD);
         assert!(skin.note_svg.is_none());
         assert!(skin.wordmark_png.is_none());
         assert!(skin.sticker_svg.is_none());

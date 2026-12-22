@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="editorial-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EDDCD8"/>
+      <stop offset="0.55" stop-color="#E6D1CD"/>
+      <stop offset="1" stop-color="#DFC6C2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#editorial-bg)"/>
+  <!-- Hoja principal editorial -->
+  <rect x="76.8" y="59.4" width="1756.8" height="961.2" fill="#F7EFEA"/>
+  <!-- Panel derecho: ocupa toda la altura de la hoja -->
+  <rect x="1276.8" y="59.4" width="556.8" height="961.2" fill="#F2E5E0"/>
+  <line x1="1276.8" y1="59.4" x2="1276.8" y2="1020.6" stroke="#E5D4CE" stroke-width="1.5"/>
+  <!-- Zona de la pasarela: solo bajo los paneles izquierdo y central -->
+  <rect x="76.8" y="729" width="1180.8" height="291.6" fill="#F4EAE5"/>
+  <line x1="76.8" y1="729" x2="1257.6" y2="729" stroke="#E8D8D2" stroke-width="1.5"/>
+  <line x1="76.8" y1="59.4" x2="76.8" y2="1020.6" stroke="#ECDCD6" stroke-width="1.5"/>
+  <line x1="1833.6" y1="59.4" x2="1833.6" y2="1020.6" stroke="#E5D4CE" stroke-width="1.5"/>
+</svg>

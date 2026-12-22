@@ -1842,7 +1842,7 @@ el.lyricsStop.addEventListener("click", stopAndRewind);
 
 audio.addEventListener("ended", () => stopPlayback());
 
-// --- rockola (video largo sin letra) --------------------------------------
+// --- rockola (video largo) -------------------------------------------------
 
 /** Proyecto rockola abierto en la ventana, o `null` si manda la canción. */
 let rockola: RockolaView | null = null;

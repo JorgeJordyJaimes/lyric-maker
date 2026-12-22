@@ -243,13 +243,21 @@ pub enum TemplateLayout {
     /// reproductor inferior. También vive de la programación por segmentos y
     /// cues de un proyecto rockola.
     RockolaPerfil,
+    /// Rockola editorial: portada con vinilo a la izquierda, letra de la
+    /// canción activa en el centro, listado completo a la derecha y pasarela
+    /// de portadas abajo a la izquierda. Vive de la programación por
+    /// segmentos de un proyecto rockola.
+    RockolaEditorial,
 }
 
 impl TemplateLayout {
     /// Las plantillas de rockola no son plantillas de canción: no tienen letra
     /// ni se ofrecen en el selector de canciones.
     pub fn is_rockola(self) -> bool {
-        matches!(self, Self::RockolaRb | Self::RockolaPerfil)
+        matches!(
+            self,
+            Self::RockolaRb | Self::RockolaPerfil | Self::RockolaEditorial
+        )
     }
 }
 
@@ -539,6 +547,17 @@ mod tests {
         value["regions"].as_object_mut().unwrap().remove("lyric");
         let parsed: Template = serde_json::from_value(value).unwrap();
         assert_eq!(parsed.layout, TemplateLayout::RockolaPerfil);
+        assert!(parsed.layout.is_rockola());
+        assert!(parsed.validate().is_ok());
+    }
+
+    #[test]
+    fn layout_rockola_editorial_se_lee_y_no_exige_letra_generica() {
+        let mut value = serde_json::to_value(manifest()).unwrap();
+        value["layout"] = json!("rockola_editorial");
+        value["regions"].as_object_mut().unwrap().remove("lyric");
+        let parsed: Template = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.layout, TemplateLayout::RockolaEditorial);
         assert!(parsed.layout.is_rockola());
         assert!(parsed.validate().is_ok());
     }

@@ -907,6 +907,13 @@ pub fn render_rockola(job: &RockolaJob) -> Result<RenderStats, RenderError> {
             artist: s.meta.artist.clone(),
             album: s.meta.album.clone(),
             year: s.meta.year,
+            lyrics: s
+                .lyric_lines
+                .iter()
+                .filter(|line| !line.blank)
+                .map(|line| line.text.trim().to_string())
+                .filter(|line| !line.is_empty())
+                .collect(),
         })
         .collect();
     let cue_views: Vec<RockolaCueView> = project

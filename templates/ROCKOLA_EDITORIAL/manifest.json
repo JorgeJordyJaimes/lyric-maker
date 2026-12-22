@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "id": "ROCKOLA_EDITORIAL",
+  "name": "Rockola · Editorial",
+  "version": "0.1.0",
+  "checksum": "",
+  "family": "lyrics",
+  "format": {
+    "width": 1920,
+    "height": 1080,
+    "fps": [
+      30
+    ]
+  },
+  "layout": "rockola_editorial",
+  "note": false,
+  "sticker": false,
+  "artwork_style": "bleed",
+  "regions": {
+    "header": {
+      "x": 0.065,
+      "y": 0.078,
+      "w": 0.875,
+      "h": 0.045
+    },
+    "album_cover": {
+      "x": 0.085,
+      "y": 0.195,
+      "w": 0.198,
+      "h": 0.352
+    },
+    "lyrics": {
+      "x": 0.385,
+      "y": 0.165,
+      "w": 0.26,
+      "h": 0.495
+    },
+    "index": {
+      "x": 0.685,
+      "y": 0.155,
+      "w": 0.255,
+      "h": 0.775
+    },
+    "carousel": {
+      "x": 0.085,
+      "y": 0.7,
+      "w": 0.57,
+      "h": 0.225
+    }
+  },
+  "params": {
+    "font": {
+      "kind": {
+        "type": "choice",
+        "options": [
+          "sora",
+          "manrope",
+          "space_grotesk",
+          "dmsans"
+        ]
+      },
+      "default": "dmsans",
+      "label": "Tipografía"
+    },
+    "rockola_fade_ms": {
+      "kind": {
+        "type": "number",
+        "min": 0,
+        "max": 1500
+      },
+      "default": 600,
+      "label": "Fundido entre fotos y temas (ms)"
+    }
+  },
+  "safe_area": {
+    "top": 0,
+    "right": 0,
+    "bottom": 0.06,
+    "left": 0
+  },
+  "fonts": [
+    "display",
+    "lyric"
+  ],
+  "skin": {
+    "board": "layers/board.svg",
+    "fonts": {
+      "display": "../LYRICS_BASE/fonts/SpaceGrotesk-Bold.ttf",
+      "lyric": "../LYRICS_BASE/fonts/DMSans-Medium.ttf"
+    }
+  }
+}

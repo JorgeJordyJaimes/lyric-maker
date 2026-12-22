@@ -36,7 +36,7 @@ COMANDOS:
         --out <ruta>         Archivo de salida (por defecto out/render.mp4)
         --template <ruta>    Manifiesto de plantilla (por defecto templates/LYRICS_H_DER/manifest.json)
     render-rockola <proyecto.kumbia-rockola.json> [opciones]
-                             Renderiza una rockola (plantilla del proyecto, sin letra)
+                             Renderiza una rockola (plantilla del proyecto)
         --from <seg>         Segundo del maestro donde empieza (por defecto 0)
         --seconds <n>        Duración del extracto (por defecto el resto)
         --out <ruta>         Archivo de salida (por defecto junto al proyecto)

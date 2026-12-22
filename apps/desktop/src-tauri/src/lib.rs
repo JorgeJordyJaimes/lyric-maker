@@ -1087,6 +1087,13 @@ fn rockola_views(
                 artist: s.meta.artist.clone(),
                 album: s.meta.album.clone(),
                 year: s.meta.year,
+                lyrics: s
+                    .lyric_lines
+                    .iter()
+                    .filter(|line| !line.blank)
+                    .map(|line| line.text.trim().to_string())
+                    .filter(|line| !line.is_empty())
+                    .collect(),
             })
             .collect(),
         project
@@ -2984,11 +2991,12 @@ mod tests {
             }
         }
         let catalog = kumbia_render::template_catalog();
-        assert_eq!(catalog.len(), 11, "las 9 de canción más las 2 de rockola");
+        assert_eq!(catalog.len(), 12, "las 9 de canción más las 3 de rockola");
         assert!(catalog.iter().all(|item| item.family != "chicha"));
         for id in [
             kumbia_render::ROCKOLA_TEMPLATE_ID,
             kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID,
+            kumbia_render::ROCKOLA_EDITORIAL_TEMPLATE_ID,
         ] {
             let rockola = catalog
                 .iter()
@@ -3008,7 +3016,8 @@ mod tests {
             ids,
             vec![
                 kumbia_render::ROCKOLA_TEMPLATE_ID,
-                kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID
+                kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID,
+                kumbia_render::ROCKOLA_EDITORIAL_TEMPLATE_ID
             ]
         );
 
@@ -3055,6 +3064,7 @@ mod tests {
         for id in [
             kumbia_render::ROCKOLA_TEMPLATE_ID,
             kumbia_render::ROCKOLA_PERFIL_TEMPLATE_ID,
+            kumbia_render::ROCKOLA_EDITORIAL_TEMPLATE_ID,
         ] {
             let proyecto = RockolaProject {
                 schema: ROCKOLA_SCHEMA,
