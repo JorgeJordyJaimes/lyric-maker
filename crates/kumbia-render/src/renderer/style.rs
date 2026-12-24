@@ -502,6 +502,8 @@ pub struct EditorialStyle {
     pub photo_text_enabled: bool,
     /// Texto propio sobre la foto; vacío usa el artista.
     pub photo_text: Option<String>,
+    /// Color manual del texto sobre la foto; `None` usa el de la plantilla.
+    pub photo_text_color: Option<String>,
     /// Desplazamiento horizontal del texto sobre la foto.
     pub photo_text_offset_x: f32,
     /// Desplazamiento vertical del texto sobre la foto.
@@ -544,6 +546,7 @@ impl Default for EditorialStyle {
             show_artist: true,
             photo_text_enabled: false,
             photo_text: None,
+            photo_text_color: None,
             photo_text_offset_x: 0.0,
             photo_text_offset_y: 0.0,
             show_cover: true,
@@ -654,6 +657,7 @@ impl EditorialStyle {
             show_artist,
             photo_text_enabled: false,
             photo_text: None,
+            photo_text_color: None,
             photo_text_offset_x: 0.0,
             photo_text_offset_y: 0.0,
             show_cover,

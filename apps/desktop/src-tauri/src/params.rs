@@ -128,6 +128,9 @@ pub(crate) struct Params {
     /// Desplazamiento vertical del texto sobre la foto, en fracción del alto.
     #[serde(default)]
     pub(crate) photo_text_offset_y: f32,
+    /// Color manual del texto sobre la foto (`auto` usa el de la plantilla).
+    #[serde(default = "default_auto")]
+    pub(crate) photo_text_color: String,
     #[serde(default = "default_true")]
     pub(crate) editorial_show_cover: bool,
     #[serde(default = "default_one")]
@@ -434,6 +437,7 @@ impl Default for Params {
             photo_text_enabled: false,
             photo_text_offset_x: 0.0,
             photo_text_offset_y: 0.0,
+            photo_text_color: default_auto(),
             editorial_show_cover: true,
             editorial_cover_scale: default_one(),
             editorial_cover_x: default_cover_x(),

@@ -4533,6 +4533,33 @@ mod tests {
     }
 
     #[test]
+    fn el_color_del_texto_sobre_la_foto_llega_al_look_en_todas_las_plantillas() {
+        let auto = Params::default();
+        let custom = Params {
+            photo_text_color: "#123456".into(),
+            ..Params::default()
+        };
+        for item in kumbia_render::template_catalog() {
+            let mut template = kumbia_render::embedded_template(&item.id)
+                .unwrap_or_else(|_| panic!("falta la plantilla {}", item.id));
+            apply_ui_params(&mut template, &auto);
+            let look = kumbia_render::manifest_look(&template);
+            assert_eq!(look.editorial.photo_text_color, None, "{}", item.id);
+
+            let mut template = kumbia_render::embedded_template(&item.id)
+                .unwrap_or_else(|_| panic!("falta la plantilla {}", item.id));
+            apply_ui_params(&mut template, &custom);
+            let look = kumbia_render::manifest_look(&template);
+            assert_eq!(
+                look.editorial.photo_text_color.as_deref(),
+                Some("#123456"),
+                "{}",
+                item.id
+            );
+        }
+    }
+
+    #[test]
     fn la_paleta_editorial_llega_al_look_y_el_acento_pinta_la_letra() {
         let mut template = kumbia_render::embedded_template("EDITORIAL_H").unwrap();
         let params = Params {

@@ -377,6 +377,13 @@ function setLyricNextColor(value: string) {
   el.lyricNextColorAuto.disabled = auto;
 }
 
+/** Un color "auto" deja que el color de fábrica mande en el texto sobre la foto. */
+function setPhotoTextColor(value: string) {
+  const auto = !HEX_COLOR.test(value);
+  el.pPhotoTextAuto.checked = auto;
+  el.pPhotoTextColor.value = auto ? "#f4efe2" : value;
+}
+
 function familyOf(template: TemplateOption | undefined): FamilyKey {
   // La familia declarada en el manifiesto manda; los booleanos de backdrop
   // quedan como derivación de compatibilidad.
@@ -1373,6 +1380,7 @@ function fillEditorial(params: Params) {
     ? params.editorial_show_artist
     : params.photo_text_enabled;
   el.pEditorialPhoto.value = params.editorial_photo_text;
+  setPhotoTextColor(params.photo_text_color);
   el.pPhotoTextX.value = String(params.photo_text_offset_x);
   el.pPhotoTextY.value = String(params.photo_text_offset_y);
   el.pEditorialCover.checked = params.editorial_show_cover;
@@ -1554,6 +1562,8 @@ function syncEditorialUi() {
   el.pEditorialLyricOffset.disabled = !editorial;
   el.pEditorialArtist.disabled = !hasArtwork;
   el.pEditorialPhoto.disabled = !hasArtwork || !el.pEditorialArtist.checked;
+  el.pPhotoTextColor.disabled = !hasArtwork || !el.pEditorialArtist.checked;
+  el.pPhotoTextAuto.disabled = !hasArtwork || !el.pEditorialArtist.checked;
   el.pPhotoTextX.disabled = !hasArtwork || !el.pEditorialArtist.checked;
   el.pPhotoTextY.disabled = !hasArtwork || !el.pEditorialArtist.checked;
   const hasCover = editorial && !!template?.has_cover;
@@ -2601,6 +2611,11 @@ el.pEditorialArtist.addEventListener("change", () => {
   scheduleSave();
 });
 el.pEditorialPhoto.addEventListener("input", () => scheduleSave(400));
+el.pPhotoTextColor.addEventListener("input", () => {
+  el.pPhotoTextAuto.checked = false;
+  scheduleSave(120);
+});
+el.pPhotoTextAuto.addEventListener("change", () => scheduleSave(120));
 el.pEditorialCover.addEventListener("change", () => scheduleSave());
 el.pEditorialLogo.addEventListener("change", () => {
   syncEditorialUi();
@@ -3607,6 +3622,7 @@ function currentParams(override?: { format?: string; template?: string | null })
       : el.pEditorialArtist.checked,
     photo_text_offset_x: Number(el.pPhotoTextX.value),
     photo_text_offset_y: Number(el.pPhotoTextY.value),
+    photo_text_color: el.pPhotoTextAuto.checked ? "auto" : el.pPhotoTextColor.value,
     editorial_photo_text: el.pEditorialPhoto.value.trim(),
     editorial_show_cover: el.pEditorialCover.checked,
     editorial_cover_scale: Number(el.pEditorialScale.value),
@@ -3684,6 +3700,7 @@ function syncSharedParams(target: Params, source: Params) {
   target.font = source.font;
   target.editorial_photo_text = source.editorial_photo_text;
   target.photo_text_enabled = source.photo_text_enabled;
+  target.photo_text_color = source.photo_text_color;
   target.lyric_weight = source.lyric_weight;
   target.lyric_size = source.lyric_size;
   target.lyric_color = source.lyric_color;

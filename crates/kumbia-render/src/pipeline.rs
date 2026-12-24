@@ -185,6 +185,7 @@ pub fn manifest_look(template: &Template) -> ManifestLook {
             let value = value.trim();
             (!value.is_empty()).then(|| value.to_string())
         },
+        photo_text_color: color("photo_text_color"),
         photo_text_offset_x: number("photo_text_offset_x", 0.0).clamp(-1.0, 1.0),
         photo_text_offset_y: number("photo_text_offset_y", 0.0).clamp(-1.0, 1.0),
         show_cover: flag("editorial_show_cover", true),

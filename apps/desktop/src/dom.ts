@@ -177,6 +177,8 @@ export const el = {
   pEditorialAccent: $<HTMLInputElement>("p-editorial-accent"),
   pEditorialArtist: $<HTMLInputElement>("p-editorial-artist"),
   pEditorialPhoto: $<HTMLInputElement>("p-editorial-photo"),
+  pPhotoTextColor: $<HTMLInputElement>("p-photo-text-color"),
+  pPhotoTextAuto: $<HTMLInputElement>("p-photo-text-auto"),
   pPhotoTextX: $<HTMLInputElement>("p-photo-text-x"),
   pPhotoTextY: $<HTMLInputElement>("p-photo-text-y"),
   pEditorialCover: $<HTMLInputElement>("p-editorial-cover"),

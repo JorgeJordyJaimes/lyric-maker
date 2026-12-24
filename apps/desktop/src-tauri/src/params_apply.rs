@@ -423,6 +423,11 @@ pub(crate) fn apply_ui_params(template: &mut Template, params: &Params) {
             params.editorial_accent.as_str(),
             "Acento editorial",
         ),
+        (
+            "photo_text_color",
+            params.photo_text_color.as_str(),
+            "Color del texto sobre la foto",
+        ),
     ] {
         template.params.insert(
             key.to_string(),
@@ -798,6 +803,7 @@ fn share_params(target: &mut Params, source: &Params) {
     target.font = source.font.clone();
     target.editorial_photo_text = source.editorial_photo_text.clone();
     target.photo_text_enabled = source.photo_text_enabled;
+    target.photo_text_color = source.photo_text_color.clone();
     target.lyric_weight = source.lyric_weight.clone();
     target.lyric_size = source.lyric_size;
     target.lyric_color = source.lyric_color.clone();

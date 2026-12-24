@@ -63,6 +63,7 @@ export type Params = {
   photo_text_enabled: boolean;
   photo_text_offset_x: number;
   photo_text_offset_y: number;
+  photo_text_color: string;
   editorial_photo_text: string;
   editorial_show_cover: boolean;
   editorial_cover_scale: number;

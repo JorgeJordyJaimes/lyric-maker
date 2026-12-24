@@ -5462,7 +5462,7 @@ impl Renderer {
         };
         let height = self.spec.height as f32;
         let size = (height * 0.030).clamp(16.0, 44.0) * self.group_scale();
-        let color = if self.glossy {
+        let default_color = if self.glossy {
             self.editorial.glossy_accent()
         } else if self.backdrop == BackdropMode::Editorial {
             self.editorial.ink_on_support()
@@ -5471,7 +5471,12 @@ impl Renderer {
         };
         let panel = self.editorial_panel();
         let max_w = (panel.w - region.x * 2.0).max(region.w);
-        let color = self.meta_color(MetaField::Artist, &color);
+        let color = self
+            .editorial
+            .photo_text_color
+            .as_deref()
+            .and_then(normalize_hex)
+            .unwrap_or(default_color);
         let art = self.editorial_text_art(&text, size, 900, &color, max_w)?;
         let horizontal = self.spec.width >= self.spec.height;
         let x = region.x + self.editorial.photo_text_offset_x.clamp(-1.0, 1.0) * region.w;
@@ -9146,6 +9151,60 @@ mod tests {
     }
 
     #[test]
+    fn el_color_del_texto_sobre_la_foto_es_independiente_del_artista() {
+        let raw = include_str!("../../../../templates/EDITORIAL_H/manifest.json");
+        let template: Template =
+            serde_json::from_str(raw).expect("el manifiesto Editorial debe ser válido");
+        let skin = Skin::embedded_for("EDITORIAL_H");
+        let build = |photo_color: Option<&str>, artist_override: Option<&str>| {
+            let mut overrides = MetaOverrides::new();
+            if let Some(color) = artist_override {
+                overrides.insert(
+                    MetaField::Artist,
+                    MetaOverride {
+                        color: Some(color.into()),
+                    },
+                );
+            }
+            Renderer::new(
+                skin.fonts(),
+                RenderSpec::default(),
+                &template,
+                &doc(),
+                10_000,
+                &skin,
+            )
+            .expect("el compositor Editorial debe construirse")
+            .with_editorial(EditorialStyle {
+                photo_text: Some("Cantante".into()),
+                photo_text_color: photo_color.map(str::to_string),
+                ..EditorialStyle::default()
+            })
+            .with_meta_overrides(overrides)
+            .with_media(&meta_completa(), None, None)
+            .artist
+            .expect("debe dibujar el texto")
+            .0
+        };
+        let base = build(None, None);
+        let with_artist_override = build(None, Some("#00FF00"));
+        assert_eq!(
+            base.data(),
+            with_artist_override.data(),
+            "el color del artista no debe cambiar el texto sobre la foto"
+        );
+        let custom = build(Some("#FF0000"), Some("#00FF00"));
+        assert!(
+            custom
+                .data()
+                .chunks_exact(4)
+                .any(|px| px[3] == 255 && px[0] == 255 && px[1] == 0 && px[2] == 0),
+            "el color propio del texto sobre la foto debe pintarlo"
+        );
+        assert_ne!(custom.data(), base.data());
+    }
+
+    #[test]
     fn el_texto_sobre_la_foto_funciona_en_plantillas_no_editoriales() {
         let raw = include_str!("../../../../templates/LYRICS_V/manifest.json");
         let template: Template =
@@ -9211,6 +9270,7 @@ mod tests {
             show_artist: false,
             photo_text_enabled: false,
             photo_text: None,
+            photo_text_color: None,
             photo_text_offset_x: 0.0,
             photo_text_offset_y: 0.0,
             show_cover: false,
