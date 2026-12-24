@@ -2443,7 +2443,10 @@ struct FfmpegInstallProgress {
 }
 
 fn ffmpeg_version(path: &std::path::Path) -> Option<String> {
-    let out = Command::new(path).arg("-version").output().ok()?;
+    let mut command = Command::new(path);
+    command.arg("-version");
+    kumbia_render::hide_console_window(&mut command);
+    let out = command.output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -2490,7 +2493,8 @@ fn install_ffmpeg_blocking(app: &tauri::AppHandle) -> Result<SystemReport, Strin
         .map_err(|e| format!("no se pudo escribir el instalador: {e}"))?;
 
     emit_ffmpeg_progress(app, "downloading", 0, "Descargando FFmpeg…");
-    let mut child = Command::new("powershell.exe")
+    let mut command = Command::new("powershell.exe");
+    command
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -2508,7 +2512,9 @@ fn install_ffmpeg_blocking(app: &tauri::AppHandle) -> Result<SystemReport, Strin
         .arg("-Sha256")
         .arg(FFMPEG_SHA256)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    kumbia_render::hide_console_window(&mut command);
+    let mut child = command
         .spawn()
         .map_err(|e| format!("no se pudo iniciar PowerShell: {e}"))?;
 

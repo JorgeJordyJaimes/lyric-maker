@@ -18,22 +18,24 @@ pub fn analyze(path: &Path, buckets: usize) -> Result<Vec<f32>, RenderError> {
         return Ok(Vec::new());
     }
 
-    let output = Command::new(crate::ffmpeg_binary())
-        .args([
-            "-v",
-            "error",
-            "-i",
-            &path.display().to_string(),
-            "-ac",
-            "1",
-            "-ar",
-            &SAMPLE_RATE.to_string(),
-            "-f",
-            "f32le",
-            "-",
-        ])
-        .output()
-        .map_err(|_| RenderError::FfmpegMissing)?;
+    let input = path.display().to_string();
+    let sample_rate = SAMPLE_RATE.to_string();
+    let mut command = Command::new(crate::ffmpeg_binary());
+    command.args([
+        "-v",
+        "error",
+        "-i",
+        &input,
+        "-ac",
+        "1",
+        "-ar",
+        &sample_rate,
+        "-f",
+        "f32le",
+        "-",
+    ]);
+    crate::hide_console_window(&mut command);
+    let output = command.output().map_err(|_| RenderError::FfmpegMissing)?;
 
     if !output.status.success() {
         return Err(RenderError::FfmpegFailed(

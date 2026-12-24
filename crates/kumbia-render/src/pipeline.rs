@@ -459,6 +459,20 @@ fn legacy_managed_ffmpeg_path() -> Option<std::path::PathBuf> {
         .map(|base| legacy_managed_ffmpeg_path_in(&base))
 }
 
+/// Oculta la ventana de consola de un subproceso en Windows.
+///
+/// La app es una ventana GUI: sin este flag, Windows abre una consola negra
+/// cada vez que se lanza FFmpeg (análisis de onda, exportación) o PowerShell.
+pub fn hide_console_window(command: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Ruta del binario `ffmpeg`.
 ///
 /// Orden de búsqueda: `KUMBIA_FFMPEG`, el FFmpeg empaquetado junto al
@@ -706,12 +720,13 @@ pub fn render(job: &RenderJob<'_>) -> Result<RenderStats, RenderError> {
     let tmp_out = crate::atomic_write::unique_temp_path(job.out);
     args.push(tmp_out.display().to_string());
 
-    let mut child = Command::new(crate::ffmpeg_binary())
+    let mut command = Command::new(crate::ffmpeg_binary());
+    command
         .args(args)
         .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| RenderError::FfmpegMissing)?;
+        .stderr(Stdio::piped());
+    crate::hide_console_window(&mut command);
+    let mut child = command.spawn().map_err(|_| RenderError::FfmpegMissing)?;
 
     let mut stdin = child.stdin.take().ok_or(RenderError::FfmpegMissing)?;
     // El stderr de FFmpeg se drena en un hilo aparte. Si nadie lo lee y el
@@ -986,12 +1001,13 @@ pub fn render_rockola(job: &RockolaJob) -> Result<RenderStats, RenderError> {
     let mut args = args;
     args.push(tmp_out.display().to_string());
 
-    let mut child = Command::new(crate::ffmpeg_binary())
+    let mut command = Command::new(crate::ffmpeg_binary());
+    command
         .args(args)
         .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| RenderError::FfmpegMissing)?;
+        .stderr(Stdio::piped());
+    crate::hide_console_window(&mut command);
+    let mut child = command.spawn().map_err(|_| RenderError::FfmpegMissing)?;
     let mut stdin = child.stdin.take().ok_or(RenderError::FfmpegMissing)?;
     let stderr_thread = child.stderr.take().map(|mut pipe| {
         std::thread::spawn(move || {
@@ -1160,6 +1176,17 @@ mod tests {
                 .join("bin")
                 .join("ffmpeg.exe")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ocultar_la_consola_no_rompe_el_subproceso() {
+        let mut command = Command::new("cmd.exe");
+        command.args(["/C", "echo hola"]);
+        hide_console_window(&mut command);
+        let output = command.output().expect("cmd debe ejecutarse");
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("hola"));
     }
 
     #[test]
