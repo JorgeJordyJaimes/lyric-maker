@@ -10,10 +10,11 @@
 //!   letra por accidente.
 //! - La escritura es atómica: se edita una copia temporal, se relee y se
 //!   verifica, y solo entonces se renombra sobre el original. El respaldo
-//!   `.kumbia-bak` se reemplaza únicamente después de una escritura exitosa,
-//!   nunca antes de validar: un intento fallido deja audio y respaldo
-//!   anteriores intactos. [`FileStore::restore_backup`] recupera el audio
-//!   desde ese respaldo.
+//!   vive en la carpeta de respaldos que indique la app, nunca junto al
+//!   audio; se reemplaza únicamente después de una escritura exitosa, nunca
+//!   antes de validar: un intento fallido deja audio y respaldo anteriores
+//!   intactos. [`FileStore::restore_backup`] recupera el audio desde ese
+//!   respaldo.
 
 use std::path::Path;
 
@@ -128,7 +129,7 @@ impl FileStore {
     /// Escribe la letra estándar y el JSON de tiempos en el audio.
     ///
     /// Atómico (ver el doc del módulo): se edita una copia temporal, se
-    /// relee y se verifica lo escrito, y el respaldo `<audio>.kumbia-bak`
+    /// relee y se verifica lo escrito, y el respaldo (dentro de `backup_dir`)
     /// solo se reemplaza tras el éxito. El LRC va al tag estándar
     /// (USLT / LYRICS / ©lyr) para que otras apps lo lean; el JSON con los
     /// fines manuales va a un tag propio. Devuelve la ruta del respaldo.
@@ -137,12 +138,14 @@ impl FileStore {
         path: &Path,
         lrc: &str,
         sync_json: Option<&str>,
+        backup_dir: &Path,
     ) -> Result<PathBuf, TagsError> {
         if Container::from_path(path).is_none() {
             return Err(TagsError::UnsupportedContainer(path.display().to_string()));
         }
         replace_tags_atomically(
             path,
+            backup_dir,
             move |mut tag| {
                 if !tag.insert_text(ItemKey::Lyrics, lrc.to_string()) {
                     return Err(TagsError::Write(
@@ -191,9 +194,13 @@ impl FileStore {
     /// Quita las marcas de tiempo de la letra guardada en el audio.
     ///
     /// Conserva el texto y los encabezados, elimina el JSON del editor con los
-    /// fines y deja un respaldo `<audio>.kumbia-bak`. Atómico, como
+    /// fines y guarda un respaldo en `backup_dir`. Atómico, como
     /// [`FileStore::write_editor_tags`].
-    pub fn clear_editor_timestamps(&self, path: &Path) -> Result<PathBuf, TagsError> {
+    pub fn clear_editor_timestamps(
+        &self,
+        path: &Path,
+        backup_dir: &Path,
+    ) -> Result<PathBuf, TagsError> {
         if Container::from_path(path).is_none() {
             return Err(TagsError::UnsupportedContainer(path.display().to_string()));
         }
@@ -221,6 +228,7 @@ impl FileStore {
         let plain_check = plain.clone();
         replace_tags_atomically(
             path,
+            backup_dir,
             move |mut tag| {
                 if !tag.insert_text(ItemKey::Lyrics, plain) {
                     return Err(TagsError::Write(
@@ -259,24 +267,24 @@ impl FileStore {
         )
     }
 
-    /// Restaura el audio desde su respaldo `<audio>.kumbia-bak`.
+    /// Restaura el audio desde su respaldo en `backup_dir`.
     ///
     /// Verifica primero que el respaldo se pueda leer como audio soportado;
     /// la sustitución es un rename sobre temporal, así que un fallo a mitad
     /// no deja el original a medias. El respaldo se conserva tal cual.
-    pub fn restore_backup(&self, path: &Path) -> Result<(), TagsError> {
+    pub fn restore_backup(&self, path: &Path, backup_dir: &Path) -> Result<(), TagsError> {
         if Container::from_path(path).is_none() {
             return Err(TagsError::UnsupportedContainer(path.display().to_string()));
         }
-        let backup = backup_path(path);
+        let backup = backup_path(path, backup_dir);
         if !backup.exists() {
             return Err(TagsError::Write(format!(
                 "no hay respaldo en {}",
                 backup.display()
             )));
         }
-        // El respaldo no lleva extensión de audio (`.kumbia-bak`): el
-        // formato se adivina del contenido, no del nombre.
+        // El respaldo no lleva extensión de audio: el formato se adivina del
+        // contenido, no del nombre.
         let file = std::fs::File::open(&backup)
             .map_err(|e| TagsError::Write(format!("el respaldo no se puede leer: {e}")))?;
         lofty::probe::Probe::new(std::io::BufReader::new(file))
@@ -300,9 +308,51 @@ impl FileStore {
 
 static TEMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Ruta del respaldo estable de un audio.
-fn backup_path(path: &Path) -> PathBuf {
-    PathBuf::from(format!("{}.kumbia-bak", path.display()))
+/// Clave estable de un audio para nombrar sus archivos de la app (respaldo,
+/// proyecto) sin chocar entre canciones con el mismo nombre en carpetas
+/// distintas. Incluye un resumen del nombre legible y un hash determinista de
+/// la ruta absoluta.
+pub fn audio_key(path: &Path) -> String {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(path)
+    };
+    let mut normalized = absolute.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        normalized = normalized.to_lowercase();
+    }
+    let mut first = 0xcbf2_9ce4_8422_2325u64;
+    let mut second = 0x8422_2325_cbf2_9ce4u64;
+    for byte in normalized.as_bytes() {
+        first ^= u64::from(*byte);
+        first = first.wrapping_mul(0x0000_0100_0000_01b3);
+        second = (second ^ u64::from(*byte))
+            .rotate_left(5)
+            .wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let stem: String = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("audio")
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || character == '-' || character == '_' {
+                character
+            } else {
+                '_'
+            }
+        })
+        .take(48)
+        .collect();
+    let stem = stem.trim_matches('_');
+    let stem = if stem.is_empty() { "audio" } else { stem };
+    format!("{stem}-{first:016x}{second:016x}")
+}
+
+/// Ruta del respaldo estable de un audio dentro de la carpeta de respaldos.
+pub fn backup_path(path: &Path, backup_dir: &Path) -> PathBuf {
+    backup_dir.join(format!("{}.bak", audio_key(path)))
 }
 
 /// Archivo temporal único junto al audio (mismo directorio y volumen),
@@ -335,11 +385,12 @@ fn sync_file(path: &Path) -> Result<(), TagsError> {
 }
 
 /// Edita los tags sobre una copia temporal del audio, la verifica releyéndola
-/// y la promueve con rename. El respaldo `.kumbia-bak` se reemplaza solo
-/// después de la promoción: cualquier fallo previo deja audio y respaldo
-/// anteriores intactos. Devuelve la ruta del respaldo.
+/// y la promueve con rename. El respaldo se prepara dentro de `backup_dir` y
+/// se reemplaza solo después de la promoción: cualquier fallo previo deja
+/// audio y respaldo anteriores intactos. Devuelve la ruta del respaldo.
 fn replace_tags_atomically(
     path: &Path,
+    backup_dir: &Path,
     transform: impl FnOnce(Tag) -> Result<Tag, TagsError>,
     verify: impl FnOnce(&Tag) -> Result<(), TagsError>,
 ) -> Result<PathBuf, TagsError> {
@@ -379,11 +430,14 @@ fn replace_tags_atomically(
         return Err(e);
     }
 
-    // Respaldo en espera: su promoción a `.kumbia-bak` ocurre solo tras el
-    // rename bueno, así un intento fallido no destruye el respaldo anterior.
-    let backup = backup_path(path);
-    let stage = unique_sibling(path, "bak-");
+    // Respaldo en espera dentro de `backup_dir`: su promoción ocurre solo tras
+    // el rename bueno, así un intento fallido no destruye el respaldo anterior.
+    let backup = backup_path(path, backup_dir);
+    let counter = TEMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stage = backup_dir.join(format!("respaldo-{}-{counter}.tmp", std::process::id()));
     let staged: Result<(), TagsError> = (|| {
+        std::fs::create_dir_all(backup_dir)
+            .map_err(|e| TagsError::Write(format!("respaldo {}: {e}", backup.display())))?;
         std::fs::copy(path, &stage)
             .map_err(|e| TagsError::Write(format!("respaldo {}: {e}", backup.display())))?;
         sync_file(&stage)
@@ -587,6 +641,22 @@ pub enum TagsError {
 mod tests {
     use super::*;
 
+    fn test_backup_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("kumbia-tags-backups-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn la_clave_del_audio_distingue_canciones_homonimas_en_otra_carpeta() {
+        let a = audio_key(Path::new("carpeta_a/tema.mp3"));
+        let b = audio_key(Path::new("carpeta_b/tema.mp3"));
+        assert_ne!(a, b);
+        assert_eq!(a, audio_key(Path::new("carpeta_a/tema.mp3")));
+        assert!(a.starts_with("tema-"));
+    }
+
     #[test]
     fn deduce_contenedor() {
         assert_eq!(
@@ -612,17 +682,19 @@ mod tests {
 
         let lrc = "[00:01.00] Hola\n[00:03.00] Mundo\n";
         let json = r#"[{"text":"Hola","start_ms":1000,"end_ms":2500,"blank":false}]"#;
+        let backups = test_backup_dir("editor");
         let backup = FileStore
-            .write_editor_tags(&temp, lrc, Some(json))
+            .write_editor_tags(&temp, lrc, Some(json), &backups)
             .expect("debe escribir los tags");
         assert!(backup.exists(), "falta el respaldo");
+        assert!(backup.starts_with(&backups));
 
         let info = FileStore.read(&temp).expect("debe releer");
         assert_eq!(info.lrc.as_deref(), Some(lrc));
         assert_eq!(info.sync_json.as_deref(), Some(json));
 
         let _ = std::fs::remove_file(&temp);
-        let _ = std::fs::remove_file(backup);
+        let _ = std::fs::remove_dir_all(backups);
     }
 
     #[test]
@@ -637,21 +709,23 @@ mod tests {
 
         let lrc = "[ar:Cielo]\n[00:01.00] Hola\n[00:03.00] ♪\n\n[00:05.00] Mundo\n";
         let json = r#"[{"text":"Hola","start_ms":1000,"end_ms":2500,"blank":false}]"#;
+        let backups = test_backup_dir("clear");
         FileStore
-            .write_editor_tags(&temp, lrc, Some(json))
+            .write_editor_tags(&temp, lrc, Some(json), &backups)
             .expect("debe escribir los tags");
 
         let backup = FileStore
-            .clear_editor_timestamps(&temp)
+            .clear_editor_timestamps(&temp, &backups)
             .expect("debe borrar los tiempos");
         assert!(backup.exists(), "falta el respaldo");
+        assert!(backup.starts_with(&backups));
 
         let info = FileStore.read(&temp).expect("debe releer");
         assert_eq!(info.lrc.as_deref(), Some("[ar:Cielo]\nHola\n♪\n\nMundo\n"));
         assert_eq!(info.sync_json, None);
 
         let _ = std::fs::remove_file(&temp);
-        let _ = std::fs::remove_file(backup);
+        let _ = std::fs::remove_dir_all(backups);
     }
 
     #[test]
@@ -700,6 +774,54 @@ mod tests {
     }
 
     #[test]
+    fn escribir_tags_no_deja_residuos_en_la_carpeta_del_audio() {
+        let Some(source) = fixture_mp3() else {
+            return;
+        };
+        let source = &source;
+        let dir = std::env::temp_dir().join(format!("kumbia-tags-clean-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("cancion.mp3");
+        std::fs::copy(source, &audio).unwrap();
+        let backups = test_backup_dir("clean");
+
+        let lrc = "[00:01.00] Hola\n";
+        let json = r#"[{"text":"Hola","start_ms":1000,"blank":false}]"#;
+        let backup = FileStore
+            .write_editor_tags(&audio, lrc, Some(json), &backups)
+            .expect("debe escribir los tags");
+        assert!(backup.exists());
+        assert!(backup.starts_with(&backups));
+
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec!["cancion.mp3".to_string()],
+            "la carpeta del audio solo debe tener el audio"
+        );
+
+        FileStore
+            .clear_editor_timestamps(&audio, &backups)
+            .expect("debe borrar los tiempos");
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["cancion.mp3".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(backups);
+    }
+
+    #[test]
     fn una_escritura_fallida_conserva_el_audio_y_el_respaldo_anterior() {
         let Some(source) = fixture_mp3() else {
             return;
@@ -707,7 +829,9 @@ mod tests {
         let source = &source;
         let temp =
             std::env::temp_dir().join(format!("kumbia-tags-fail-{}.mp3", std::process::id()));
-        let backup = PathBuf::from(format!("{}.kumbia-bak", temp.display()));
+        let backups = test_backup_dir("fail");
+        std::fs::create_dir_all(&backups).unwrap();
+        let backup = backup_path(&temp, &backups);
         let _ = std::fs::remove_file(&temp);
         let _ = std::fs::remove_file(&backup);
         std::fs::copy(source, &temp).unwrap();
@@ -717,9 +841,9 @@ mod tests {
         std::fs::write(&backup, b"respaldo bueno previo").unwrap();
         let corrupto = temp.with_extension("corrupto.mp3");
         std::fs::write(&corrupto, b"esto no es un mp3").unwrap();
-        let corrupto_bak = PathBuf::from(format!("{}.kumbia-bak", corrupto.display()));
+        let corrupto_bak = backup_path(&corrupto, &backups);
 
-        let result = FileStore.write_editor_tags(&corrupto, "[00:01.00] Hola\n", None);
+        let result = FileStore.write_editor_tags(&corrupto, "[00:01.00] Hola\n", None, &backups);
         assert!(result.is_err(), "un audio corrupto debe fallar: {result:?}");
         assert_eq!(
             std::fs::read(&corrupto).unwrap(),
@@ -745,8 +869,8 @@ mod tests {
         assert!(leftovers.is_empty(), "quedan temporales: {leftovers:?}");
 
         let _ = std::fs::remove_file(&temp);
-        let _ = std::fs::remove_file(&backup);
         let _ = std::fs::remove_file(&corrupto);
+        let _ = std::fs::remove_dir_all(backups);
     }
 
     #[test]
@@ -762,11 +886,12 @@ mod tests {
 
         let lrc_v1 = "[00:01.00] Primera\n";
         let lrc_v2 = "[00:02.00] Segunda\n";
+        let backups = test_backup_dir("restore");
         FileStore
-            .write_editor_tags(&temp, lrc_v1, None)
+            .write_editor_tags(&temp, lrc_v1, None, &backups)
             .expect("primera escritura");
         let backup = FileStore
-            .write_editor_tags(&temp, lrc_v2, None)
+            .write_editor_tags(&temp, lrc_v2, None, &backups)
             .expect("segunda escritura");
 
         assert_eq!(
@@ -774,7 +899,9 @@ mod tests {
             Some(lrc_v2)
         );
 
-        FileStore.restore_backup(&temp).expect("restaurar");
+        FileStore
+            .restore_backup(&temp, &backups)
+            .expect("restaurar");
 
         assert_eq!(
             FileStore
@@ -788,6 +915,6 @@ mod tests {
         assert!(backup.exists(), "el respaldo se conserva tras restaurar");
 
         let _ = std::fs::remove_file(&temp);
-        let _ = std::fs::remove_file(backup);
+        let _ = std::fs::remove_dir_all(backups);
     }
 }

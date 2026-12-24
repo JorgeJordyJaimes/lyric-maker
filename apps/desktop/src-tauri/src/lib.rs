@@ -54,7 +54,7 @@ struct ProjectView {
     marks_ms: Vec<i64>,
     /// Región del logo en la plantilla, en coordenadas 0–1, para poder moverla.
     wordmark: RegionBox,
-    /// Aviso sobre el proyecto guardado junto al audio, si no se pudo leer.
+    /// Aviso sobre el proyecto guardado de la canción, si no se pudo leer.
     sidecar_warning: Option<String>,
 }
 
@@ -250,7 +250,7 @@ const PROJECT_FILE_SCHEMA: u32 = 4;
 /// Primera versión que guarda 60 fps por defecto.
 const FPS_60_SCHEMA: u32 = 4;
 
-/// Archivo de proyecto que se guarda junto al audio.
+/// Archivo de proyecto de la canción (se guarda en los datos de la app).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProjectFile {
     schema: u32,
@@ -276,9 +276,102 @@ struct Progress {
     total: u64,
 }
 
-/// Ruta del archivo de proyecto junto al audio.
+/// Carpeta de datos de la app (proyectos y respaldos). Nada de esto se crea
+/// junto a los archivos de música ni deja residuos en sus carpetas.
+fn app_storage_root() -> std::path::PathBuf {
+    if cfg!(test) {
+        return std::env::temp_dir().join("kumbia-app-tests");
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(std::path::PathBuf::from))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("Lyric Maker")
+}
+
+fn projects_dir() -> std::path::PathBuf {
+    app_storage_root().join("projects")
+}
+
+fn backups_dir() -> std::path::PathBuf {
+    app_storage_root().join("backups")
+}
+
+/// Ruta del archivo de proyecto de una canción, dentro de los datos de la app.
 fn project_path(audio: &str) -> std::path::PathBuf {
+    let key = kumbia_tags::audio_key(std::path::Path::new(audio));
+    projects_dir().join(format!("{key}.kumbia.json"))
+}
+
+/// Ruta del respaldo del audio, dentro de los datos de la app.
+fn audio_backup_path(audio: &str) -> std::path::PathBuf {
+    kumbia_tags::backup_path(std::path::Path::new(audio), &backups_dir())
+}
+
+/// Rutas heredadas que versiones anteriores creaban junto al audio.
+fn legacy_project_path(audio: &str) -> std::path::PathBuf {
     std::path::PathBuf::from(format!("{audio}.kumbia.json"))
+}
+
+fn legacy_backup_path(audio: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("{audio}.kumbia-bak"))
+}
+
+static LEGACY_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn move_into_storage(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match std::fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            std::fs::copy(from, to)?;
+            std::fs::remove_file(from)
+        }
+    }
+}
+
+fn archive_legacy_path(base: &std::path::Path) -> std::path::PathBuf {
+    if !base.exists() {
+        return base.to_path_buf();
+    }
+    let parent = base.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = base
+        .file_name()
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "legado".into());
+    let n = LEGACY_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    parent.join(format!("{name}.legado-{}-{n}", std::process::id()))
+}
+
+/// Mueve a los datos de la app los restos que versiones anteriores dejaban
+/// junto al audio (`<audio>.kumbia.json` y `<audio>.kumbia-bak`). Así la
+/// carpeta de música vuelve a quedar solo con los audios.
+fn migrate_legacy_files(audio: &str) {
+    let key = kumbia_tags::audio_key(std::path::Path::new(audio));
+    let legacy_project = legacy_project_path(audio);
+    if legacy_project.is_file() {
+        let current = project_path(audio);
+        let target = if current.exists() {
+            let base = projects_dir().join(format!("{key}.legado.kumbia.json"));
+            archive_legacy_path(&base)
+        } else {
+            current
+        };
+        let _ = move_into_storage(&legacy_project, &target);
+    }
+    let legacy_backup = legacy_backup_path(audio);
+    if legacy_backup.is_file() {
+        let current = audio_backup_path(audio);
+        let target = if current.exists() {
+            let base = backups_dir().join(format!("{key}.legado.bak"));
+            archive_legacy_path(&base)
+        } else {
+            current
+        };
+        let _ = move_into_storage(&legacy_backup, &target);
+    }
 }
 
 /// Proyecto guardado, o el motivo por el que no se pudo leer.
@@ -317,7 +410,14 @@ fn normalize_output_path(path: &std::path::Path) -> Option<std::path::PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| std::path::Path::new("."));
     let name = path.file_name()?;
-    std::fs::canonicalize(parent).ok().map(|dir| dir.join(name))
+    let dir = std::fs::canonicalize(parent).unwrap_or_else(|_| {
+        if parent.is_absolute() {
+            parent.to_path_buf()
+        } else {
+            std::env::current_dir().unwrap_or_default().join(parent)
+        }
+    });
+    Some(dir.join(name))
 }
 
 fn same_output_path(a: &std::path::Path, b: &std::path::Path) -> bool {
@@ -340,12 +440,14 @@ fn ensure_safe_session_output(
     out: &std::path::Path,
     audio: &std::path::Path,
 ) -> Result<(), String> {
-    let sidecar = project_path(audio.to_string_lossy().as_ref());
-    let backup = std::path::PathBuf::from(format!("{}.kumbia-bak", audio.display()));
-    if same_output_path(out, audio)
-        || same_output_path(out, &sidecar)
-        || same_output_path(out, &backup)
-    {
+    let audio_str = audio.to_string_lossy();
+    let protected = [
+        project_path(&audio_str),
+        legacy_project_path(&audio_str),
+        audio_backup_path(&audio_str),
+        legacy_backup_path(&audio_str),
+    ];
+    if same_output_path(out, audio) || protected.iter().any(|path| same_output_path(out, path)) {
         return Err(
             "el destino no puede coincidir con el audio, su proyecto ni su respaldo".into(),
         );
@@ -364,8 +466,17 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
         manual_lines: None,
         lyrics_source: LyricsSource::Tag,
     };
-    let path = project_path(audio);
-    // Sin sidecar no hay nada que recuperar: sesión nueva desde los tags.
+    let mut path = project_path(audio);
+    // Los sidecars viejos junto al audio se mudan a los datos de la app al
+    // abrir la canción: la carpeta del usuario no conserva residuos.
+    migrate_legacy_files(audio);
+    if !path.exists() {
+        let legacy = legacy_project_path(audio);
+        if legacy.is_file() {
+            path = legacy;
+        }
+    }
+    // Sin proyecto guardado no hay nada que recuperar: sesión nueva desde los tags.
     let meta = match std::fs::metadata(&path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((fallback, None)),
@@ -390,7 +501,7 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
         if let Some(schema) = value.get("schema").and_then(serde_json::Value::as_u64) {
             if schema > u64::from(PROJECT_FILE_SCHEMA) {
                 return Err(format!(
-                    "El proyecto guardado junto al audio es de una versión más nueva \
+                    "El proyecto guardado de esta canción es de una versión más nueva \
                      (schema {schema}) que esta aplicación no conoce (schema {PROJECT_FILE_SCHEMA}). \
                      Actualiza la aplicación o abre el proyecto con ella; el archivo no se tocó."
                 ));
@@ -433,7 +544,7 @@ fn load_project(audio: &str, info: &AudioInfo) -> Result<(ProjectFile, Option<St
 
 fn sidecar_read_error(e: &std::io::Error) -> String {
     format!(
-        "No se pudo leer el proyecto guardado junto al audio ({e}). \
+        "No se pudo leer el proyecto guardado de esta canción ({e}). \
          Ciérralo si otra aplicación lo está usando y vuelve a abrir la canción."
     )
 }
@@ -444,12 +555,12 @@ fn sidecar_read_error(e: &std::io::Error) -> String {
 fn corrupt_sidecar_warning(path: &std::path::Path, motivo: &str) -> String {
     match preserve_sidecar_copy(path) {
         Some(backup) => format!(
-            "El proyecto guardado junto al audio {motivo}; se usaron los tags. \
+            "El proyecto guardado de esta canción {motivo}; se usaron los tags. \
              Hay una copia en {}. Si el problema era temporal, ciérralo y vuelve a abrir.",
             backup.display()
         ),
         None => format!(
-            "El proyecto guardado junto al audio {motivo}; se usaron los tags. \
+            "El proyecto guardado de esta canción {motivo}; se usaron los tags. \
              No se pudo guardar una copia de respaldo: revisa los permisos de la carpeta."
         ),
     }
@@ -684,6 +795,9 @@ fn write_project(
     };
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
     let target = project_path(audio);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
     // Temporal único por escritura + fsync + rename: dos instancias no se
     // pisan el temporal y un corte de energía no deja un sidecar a medias.
     kumbia_render::atomic_write(&target, json.as_bytes()).map_err(|e| e.to_string())
@@ -1804,7 +1918,12 @@ async fn write_audio_tags(state: State<'_, AppState>) -> Result<TagSaveResult, S
         let lrc = lrc_from_lines(&lines);
         let json = serde_json::to_string(&lines).map_err(|e| e.to_string())?;
         let backup = kumbia_tags::FileStore
-            .write_editor_tags(std::path::Path::new(&session.audio), &lrc, Some(&json))
+            .write_editor_tags(
+                std::path::Path::new(&session.audio),
+                &lrc,
+                Some(&json),
+                &backups_dir(),
+            )
             .map_err(|e| e.to_string())?;
 
         session.tag_lrc = Some(lrc);
@@ -1830,7 +1949,7 @@ async fn write_audio_tags(state: State<'_, AppState>) -> Result<TagSaveResult, S
             session.lyrics_source,
         ) {
             warnings.push(format!(
-                "El audio se actualizó, pero no se pudo guardar el proyecto junto al audio: {e}"
+                "El audio se actualizó, pero no se pudo guardar el proyecto de la canción: {e}"
             ));
         }
 
@@ -1870,7 +1989,7 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
         }
 
         let (backup, audio_cleared) = match kumbia_tags::FileStore
-            .clear_editor_timestamps(std::path::Path::new(&session.audio))
+            .clear_editor_timestamps(std::path::Path::new(&session.audio), &backups_dir())
         {
             Ok(backup) => (Some(backup), true),
             Err(kumbia_tags::TagsError::NoLyrics | kumbia_tags::TagsError::NoTimestamps) => {
@@ -1938,7 +2057,7 @@ async fn clear_lyrics_timestamps(state: State<'_, AppState>) -> Result<TagSaveRe
             session.lyrics_source,
         ) {
             warnings.push(format!(
-                "El audio se actualizó, pero no se pudo guardar el proyecto junto al audio: {e}"
+                "El audio se actualizó, pero no se pudo guardar el proyecto de la canción: {e}"
             ));
         }
 
@@ -2189,7 +2308,7 @@ async fn reset_project(state: State<'_, AppState>) -> Result<ResetResult, String
     .map_err(|e| format!("no se pudieron restablecer los valores: {e}"))?
 }
 
-/// Restaura la canción abierta desde su respaldo `<audio>.kumbia-bak`.
+/// Restaura la canción abierta desde su respaldo guardado en los datos de la app.
 ///
 /// La sesión no se toca aquí: el frontend vuelve a abrir el archivo con el
 /// flujo normal, que reconstruye todo desde el audio restaurado.
@@ -2212,7 +2331,7 @@ async fn restore_audio_backup(state: State<'_, AppState>) -> Result<(), String> 
             return Err("no se puede restaurar el respaldo mientras se exporta".into());
         }
         kumbia_tags::FileStore
-            .restore_backup(std::path::Path::new(&session.audio))
+            .restore_backup(std::path::Path::new(&session.audio), &backups_dir())
             .map_err(|e| e.to_string())
     })
     .await
@@ -3731,7 +3850,6 @@ mod tests {
     fn un_sidecar_viejo_sin_letra_manual_migra() {
         let audio = std::env::temp_dir().join(format!("kumbia-migra-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
-        let sidecar = project_path(audio_str);
         let raw = serde_json::json!({
             "schema": 1,
             "meta": Meta::default(),
@@ -3739,7 +3857,7 @@ mod tests {
             "fps": 30,
         })
         .to_string();
-        std::fs::write(&sidecar, raw).unwrap();
+        let sidecar = write_sidecar_raw(audio_str, &raw);
 
         let info = AudioInfo {
             lrc: None,
@@ -3766,10 +3884,102 @@ mod tests {
     }
 
     #[test]
+    fn guardar_proyecto_no_crea_archivos_junto_al_audio() {
+        let dir = std::env::temp_dir().join(format!("kumbia-sin-residuos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("tema.mp3");
+        std::fs::write(&audio, b"audio falso").unwrap();
+        let audio_str = audio.to_str().unwrap();
+
+        write_project(
+            audio_str,
+            &Meta::default(),
+            &Params::default(),
+            60,
+            &FormatProfiles::new(),
+            None,
+            None,
+            LyricsSource::Tag,
+        )
+        .unwrap();
+
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["tema.mp3".to_string()],
+            "la carpeta del audio no debe recibir ningún archivo extra"
+        );
+        assert!(
+            project_path(audio_str).exists(),
+            "el proyecto se guarda en los datos de la app"
+        );
+
+        let _ = std::fs::remove_file(project_path(audio_str));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn migrar_sidecar_y_respaldo_legados_limpia_la_carpeta_del_audio() {
+        let dir = std::env::temp_dir().join(format!("kumbia-legado-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let audio = dir.join("tema.mp3");
+        std::fs::write(&audio, b"audio falso").unwrap();
+        let audio_str = audio.to_str().unwrap();
+        let raw = serde_json::json!({
+            "schema": PROJECT_FILE_SCHEMA,
+            "meta": Meta {
+                title: Some("Desde el sidecar viejo".into()),
+                ..Meta::default()
+            },
+            "params": Params::default(),
+            "fps": 60,
+        })
+        .to_string();
+        let legacy_sidecar = std::path::PathBuf::from(format!("{audio_str}.kumbia.json"));
+        let legacy_backup = std::path::PathBuf::from(format!("{audio_str}.kumbia-bak"));
+        std::fs::write(&legacy_sidecar, raw).unwrap();
+        std::fs::write(&legacy_backup, b"respaldo viejo").unwrap();
+
+        let (loaded, warning) = load_project(audio_str, &audio_info(None)).expect("abre");
+        assert!(warning.is_none());
+        assert_eq!(loaded.meta.title.as_deref(), Some("Desde el sidecar viejo"));
+
+        assert!(
+            !legacy_sidecar.exists(),
+            "el sidecar viejo sale de la carpeta"
+        );
+        assert!(
+            !legacy_backup.exists(),
+            "el respaldo viejo sale de la carpeta"
+        );
+        assert!(project_path(audio_str).exists());
+        assert!(audio_backup_path(audio_str).exists());
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["tema.mp3".to_string()],
+            "solo queda el audio en su carpeta"
+        );
+
+        let _ = std::fs::remove_file(project_path(audio_str));
+        let _ = std::fs::remove_file(audio_backup_path(audio_str));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn un_proyecto_nuevo_con_30_fps_se_respeta() {
         let audio = std::env::temp_dir().join(format!("kumbia-fps30-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
-        let sidecar = project_path(audio_str);
         let raw = serde_json::json!({
             "schema": PROJECT_FILE_SCHEMA,
             "meta": Meta::default(),
@@ -3777,7 +3987,7 @@ mod tests {
             "fps": 30,
         })
         .to_string();
-        std::fs::write(&sidecar, raw).unwrap();
+        let sidecar = write_sidecar_raw(audio_str, &raw);
 
         let info = AudioInfo {
             lrc: None,
@@ -3971,13 +4181,21 @@ mod tests {
         assert!(warning.is_none());
     }
 
+    fn write_sidecar_raw(audio: &str, raw: &str) -> std::path::PathBuf {
+        let path = project_path(audio);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, raw).unwrap();
+        path
+    }
+
     #[test]
     fn sidecar_corrupto_avisa_y_se_respalda_antes_de_pisarlo() {
         let dir = std::env::temp_dir();
         let audio = dir.join(format!("kumbia-test-{}.mp3", std::process::id()));
         let audio = audio.to_str().unwrap();
-        let sidecar = project_path(audio);
-        std::fs::write(&sidecar, "{ esto no es json").unwrap();
+        let sidecar = write_sidecar_raw(audio, "{ esto no es json");
 
         let info = AudioInfo {
             lrc: None,
@@ -4003,25 +4221,29 @@ mod tests {
         assert!(sidecar.with_extension("bak").exists());
 
         // Una segunda apertura corrupta no pisa el primer respaldo.
+        std::fs::write(&sidecar, "{ esto tampoco es json").unwrap();
         let (loaded2, warning2) = load_project(audio, &info).expect("sigue degradando con aviso");
         assert!(warning2.is_some());
         assert_eq!(loaded2.meta.title.as_deref(), Some("Título del tag"));
-        let codir = std::env::temp_dir();
-        let baks: Vec<_> = std::fs::read_dir(&codir)
+        let projects = sidecar.parent().unwrap();
+        let baks: Vec<_> = std::fs::read_dir(projects)
             .unwrap()
             .flatten()
             .map(|entry| entry.path())
             .filter(|p| {
-                p.file_name()
-                    .unwrap()
-                    .to_string_lossy()
-                    .starts_with("kumbia-test-")
-                    && p.to_string_lossy().contains(".bak")
+                let name = p.file_name().unwrap().to_string_lossy().into_owned();
+                name.starts_with(
+                    &sidecar
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace(".json", ""),
+                ) && name.contains(".bak")
             })
             .collect();
         assert!(
             baks.len() >= 2,
-            "cada corrupción preserva su copia: {baks:?}"
+            "cada corrupción preserva su copia junto al proyecto, no al audio: {baks:?}"
         );
         for bak in &baks {
             let _ = std::fs::remove_file(bak);
@@ -4035,7 +4257,6 @@ mod tests {
     fn un_sidecar_de_una_version_futura_se_rechaza_intacto() {
         let audio = std::env::temp_dir().join(format!("kumbia-future-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
-        let sidecar = project_path(audio_str);
         let raw = serde_json::json!({
             "schema": PROJECT_FILE_SCHEMA + 1,
             "meta": Meta::default(),
@@ -4043,7 +4264,7 @@ mod tests {
             "fps": 60,
         })
         .to_string();
-        std::fs::write(&sidecar, &raw).unwrap();
+        let sidecar = write_sidecar_raw(audio_str, &raw);
 
         let info = AudioInfo {
             lrc: None,
@@ -4077,9 +4298,8 @@ mod tests {
         let audio =
             std::env::temp_dir().join(format!("kumbia-future-shape-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
-        let sidecar = project_path(audio_str);
         let raw = r#"{"schema": 99, "params": {"forma_nueva": true}}"#;
-        std::fs::write(&sidecar, raw).unwrap();
+        let sidecar = write_sidecar_raw(audio_str, raw);
 
         let err = load_project(audio_str, &audio_info(None))
             .expect_err("una versión futura no se abre degradada");
@@ -4094,13 +4314,22 @@ mod tests {
 
     #[test]
     fn un_error_al_consultar_el_sidecar_no_se_confunde_con_ausencia() {
-        let audio = "ruta\0mala.mp3";
-        let err = load_project(audio, &audio_info(None))
+        let audio =
+            std::env::temp_dir().join(format!("kumbia-io-error-{}.mp3", std::process::id()));
+        let audio_str = audio.to_str().unwrap();
+        let sidecar = project_path(audio_str);
+        if let Some(parent) = sidecar.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        // Un directorio donde debería estar el archivo hace fallar la lectura.
+        std::fs::create_dir_all(&sidecar).unwrap();
+        let err = load_project(audio_str, &audio_info(None))
             .expect_err("un error de E/S no es «no hay sidecar»");
         assert!(
             err.contains("No se pudo leer el proyecto guardado"),
             "mensaje legible: {err}"
         );
+        let _ = std::fs::remove_dir_all(&sidecar);
     }
 
     #[test]
@@ -4108,7 +4337,6 @@ mod tests {
         let audio =
             std::env::temp_dir().join(format!("kumbia-fps-raro-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
-        let sidecar = project_path(audio_str);
         let raw = serde_json::json!({
             "schema": PROJECT_FILE_SCHEMA,
             "meta": Meta::default(),
@@ -4120,7 +4348,7 @@ mod tests {
             },
         })
         .to_string();
-        std::fs::write(&sidecar, raw).unwrap();
+        let sidecar = write_sidecar_raw(audio_str, &raw);
 
         let (file, warning) =
             load_project(audio_str, &audio_info(None)).expect("el sidecar debe abrir");
@@ -4753,12 +4981,17 @@ mod tests {
             "el sidecar está protegido"
         );
         assert!(
+            ensure_safe_session_output(&audio_backup_path(audio.to_str().unwrap()), &audio)
+                .is_err(),
+            "el respaldo está protegido"
+        );
+        assert!(
             ensure_safe_session_output(
                 &std::path::PathBuf::from(format!("{}.kumbia-bak", audio.display())),
                 &audio
             )
             .is_err(),
-            "el respaldo está protegido"
+            "el respaldo heredado también está protegido"
         );
         assert!(
             ensure_safe_session_output(&video, &audio).is_ok(),

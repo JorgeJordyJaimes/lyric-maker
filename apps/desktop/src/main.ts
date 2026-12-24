@@ -2391,8 +2391,8 @@ async function openAudioFile(path: string): Promise<boolean> {
 
     await requestFrame(start, true);
     if (view.sidecar_warning) {
-      // El proyecto guardado junto al audio no se pudo leer: avisa en la
-      // barra de estado (hay una copia .bak resguardada por el backend).
+      // El proyecto guardado de la canción no se pudo leer: avisa en la
+      // barra de estado (hay una copia de respaldo en los datos de la app).
       setStatus(view.sidecar_warning, "error");
     } else {
       setStatus(
@@ -4825,7 +4825,8 @@ el.lyricsToAudio.addEventListener("click", async () => {
   try {
     confirmed = await confirmDialog(
       "Se escribirán la letra y los tiempos en los metadatos del archivo de audio. " +
-        "Antes se guardará una copia de respaldo junto al archivo. " +
+        "Antes se guardará una copia de respaldo dentro de los datos de la app, " +
+        "sin crear archivos extra junto al audio. " +
         "Si el formato no admite estos campos, no se modificará.",
       {
         title: "Guardar letra en el audio",
@@ -4854,14 +4855,14 @@ el.lyricsToAudio.addEventListener("click", async () => {
       result.warnings.length > 0 ? ` Avisos: ${result.warnings.join("; ")}.` : "";
     if (await reloadAudioSource(position)) {
       await requestFrame(position, true);
-      const message = `Letra guardada en el audio. Respaldo: ${result.backup}.${warningNote}`;
+      const message = `Letra guardada en el audio. Respaldo guardado en los datos de la app.${warningNote}`;
       const kind = result.warnings.length > 0 ? "info" : "ok";
       setLyricsStatus(message, kind);
       if (result.warnings.length > 0) setStatus(message, "info");
     } else {
       const message =
         `Se escribieron los tags, pero el audio no se pudo recargar. ` +
-        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}.${warningNote}`;
+        `Cierra y vuelve a abrir la canción. El respaldo quedó en los datos de la app.${warningNote}`;
       setLyricsStatus(message, "error");
       setStatus(message, "error");
     }
@@ -4876,7 +4877,7 @@ el.lyricsRestoreBackup.addEventListener("click", async () => {
   let confirmed = false;
   try {
     confirmed = await confirmDialog(
-      "Se reemplaza el audio actual por su respaldo («.kumbia-bak»), guardado antes de la " +
+      "Se reemplaza el audio actual por su respaldo, guardado antes de la " +
         "última escritura de letra en el audio.\n\n" +
         "La letra guardada en el audio vuelve al estado del respaldo. Los cambios sin guardar " +
         "del editor se descartan. El archivo de respaldo se conserva.",
@@ -4932,7 +4933,8 @@ el.lyricsClearTimes.addEventListener("click", async () => {
         "Si el audio tiene marcas de tiempo en sus tags, también se borrarán. " +
         "El texto, los separadores y el resto de los metadatos no se modifican. " +
         "La copia de letra que no esté activa no se toca. " +
-        "Si se modifica el audio, antes se guardará una copia de respaldo junto al archivo.",
+        "Si se modifica el audio, antes se guardará una copia de respaldo en los datos de la app, " +
+        "sin crear archivos extra junto al audio.",
       {
         title: "Borrar tiempos de la letra",
         kind: "warning",
@@ -4968,7 +4970,7 @@ el.lyricsClearTimes.addEventListener("click", async () => {
       await requestFrame(position, true);
       const message =
         (result.audio_changed
-          ? `Tiempos borrados de la letra y del audio. Respaldo: ${result.backup}.`
+          ? `Tiempos borrados de la letra y del audio. El respaldo quedó en los datos de la app.`
           : "Tiempos de la letra borrados. El audio no tenía tiempos.") + warningNote;
       const kind = result.warnings.length > 0 ? "info" : "ok";
       setLyricsStatus(message, kind);
@@ -4976,7 +4978,7 @@ el.lyricsClearTimes.addEventListener("click", async () => {
     } else {
       const message =
         `Se borraron los tiempos, pero el audio no se pudo recargar. ` +
-        `Cierra y vuelve a abrir la canción. Respaldo: ${result.backup}.${warningNote}`;
+        `Cierra y vuelve a abrir la canción. El respaldo quedó en los datos de la app.${warningNote}`;
       setLyricsStatus(message, "error");
       setStatus(message, "error");
     }
