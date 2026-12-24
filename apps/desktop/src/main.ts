@@ -189,8 +189,11 @@ async function checkForUpdates(manual: boolean) {
   }
   let confirmed = false;
   try {
+    const notes = update.body?.trim();
+    const detail = notes ? `${notes}\n\n` : "";
     confirmed = await confirmDialog(
       `Hay una versión ${update.version} disponible (tienes la ${update.currentVersion}).\n\n` +
+        detail +
         "¿Descargarla e instalarla ahora? La aplicación se cerrará y volverá a abrir.",
       {
         title: "Actualización disponible",

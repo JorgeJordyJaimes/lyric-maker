@@ -2126,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "kumbia-core"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2135,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "kumbia-paint"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "image",
  "kumbia-core",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "kumbia-render"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "kumbia-core",
  "kumbia-paint",
@@ -2157,7 +2157,7 @@ dependencies = [
 
 [[package]]
 name = "kumbia-tags"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "kumbia-core",
  "lofty",
@@ -2296,7 +2296,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lyric-maker"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "kumbia-core",
  "kumbia-render",

@@ -8,6 +8,7 @@ Este archivo lo leen los agentes que trabajan en el repositorio. Si algo acá co
 |---|---|
 | **"actualiza el proyecto"** | Traer los cambios que el usuario hizo desde **otra máquina**: `git fetch` y luego integrar `origin/main`. **No** significa actualizar dependencias. |
 | "actualiza las dependencias" | `cargo update` y verificar que todo siga compilando y en verde. |
+| **"sube la versión"** | Subir la app a la versión indicada, listar los cambios desde la última versión y publicar la release con su tag. |
 
 ## Reglas del proyecto
 
@@ -17,6 +18,7 @@ Este archivo lo leen los agentes que trabajan en el repositorio. Si algo acá co
 4. **Renderizar siempre con `--release`.** En debug, `resvg` y `tiny-skia` son cien veces más lentos y parece que el motor está roto.
 5. **`fixtures/` no se versiona.** Son medios del usuario.
 6. **Siempre hacer push al terminar.** Cada corrección o ronda de cambios se cierra con commit **y** `git push origin main`; no dejar commits locales sin publicar.
+7. **La versión se sube solo cuando el usuario lo pide.** Al subirla: actualiza todas las versiones (workspace, app, `tauri.conf.json` y locks), escribe los cambios desde la última versión en `RELEASE_NOTES.md` (se publica en la release y la muestra el actualizador), publícalos en la respuesta y crea y empuja el tag `vX.Y.Z` para disparar el actualizador.
 
 ## Comandos
 

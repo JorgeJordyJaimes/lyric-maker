@@ -34,6 +34,15 @@ jobs:
       - name: Dependencias JS
         run: npm --prefix apps/desktop ci
 
+      - name: Leer notas de la versión
+        id: notes
+        shell: pwsh
+        run: |
+          $body = Get-Content RELEASE_NOTES.md -Raw -Encoding UTF8
+          "body<<__NOTAS__" >> $env:GITHUB_OUTPUT
+          $body >> $env:GITHUB_OUTPUT
+          "__NOTAS__" >> $env:GITHUB_OUTPUT
+
       - name: Construir y publicar (Tauri)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -44,7 +53,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Lyric Maker ${{ github.ref_name }}"
-          releaseBody: "Instalador de Windows y manifiesto de actualización para el actualizador integrado."
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           projectPath: ./apps/desktop
