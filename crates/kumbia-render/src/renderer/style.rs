@@ -15,7 +15,7 @@ pub enum HighlightMode {
     Wipe,
     /// La línea entera aparece resaltada sin animación.
     Full,
-    /// Barrido progresivo palabra por palabra, en orden de lectura.
+    /// La palabra en turno se resalta completa, en orden de lectura.
     Word,
 }
 

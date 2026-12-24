@@ -4607,7 +4607,7 @@ impl Renderer {
                 match self.highlight {
                     HighlightMode::Word => {
                         if let Some(words) = line.words.as_deref() {
-                            self.draw_word_wipe_line(art, words, x, y, p, progress);
+                            self.draw_word_highlight_line(art, words, x, y, p, progress);
                         } else {
                             self.draw_wipe_line(Wipe {
                                 art,
@@ -4704,11 +4704,11 @@ impl Renderer {
         }
     }
 
-    /// Barrido palabra por palabra: cada palabra se completa de izquierda a
-    /// derecha en su turno, en orden de lectura, y la siguiente empieza cuando
-    /// termina la anterior. El peso de cada turno es el ancho visible de la
-    /// palabra, así el avance acompaña el ritmo de la línea.
-    fn draw_word_wipe_line(
+    /// Resaltado palabra por palabra: cada palabra aparece completa en su
+    /// turno, en orden de lectura, y la siguiente se enciende cuando empieza
+    /// la suya. Sin recorte parcial: el avance es un salto entre palabras y su
+    /// peso es el ancho visible de cada una.
+    fn draw_word_highlight_line(
         &mut self,
         art: &Raster,
         words: &[WordRect],
@@ -4721,23 +4721,18 @@ impl Renderer {
             return;
         }
         let total: f32 = words.iter().map(|word| word.w.max(1) as f32).sum();
-        let mut remaining = progress.clamp(0.0, 1.0) * total;
+        let reached = progress.clamp(0.0, 1.0) * total;
+        let mut start = 0.0;
         for word in words {
-            if remaining <= 0.0 {
+            if start > reached + f32::EPSILON {
                 break;
             }
-            let weight = word.w.max(1) as f32;
-            let local = (remaining / weight).clamp(0.0, 1.0);
             if let Some(part) = art.crop(word.x as i32, word.y as i32, word.w, word.h) {
                 let px = x + word.x as i32;
                 let py = y + word.y as i32;
-                if local >= 1.0 {
-                    self.canvas.draw(&part, px, py, opacity);
-                } else {
-                    self.canvas.draw_wipe(&part, px, py, opacity, local);
-                }
+                self.canvas.draw(&part, px, py, opacity);
             }
-            remaining -= weight;
+            start += word.w.max(1) as f32;
         }
     }
 
@@ -7832,7 +7827,7 @@ mod tests {
     }
 
     #[test]
-    fn el_barrido_por_palabra_avanza_en_orden_de_lectura() {
+    fn el_resaltado_por_palabra_avanza_en_orden_de_lectura() {
         let text = "Mi viejo callejón ya no eres como ayer";
         let raw = format!("[00:01.00] {text}\n[00:06.00] Otra línea distinta\n");
         let doc = lrc::parse(&raw);
@@ -7873,7 +7868,7 @@ mod tests {
         let changed = |progress: f32, rect: WordRect| {
             let mut rr = build(&doc, 10_000);
             rr.canvas.copy_from(&rr.board);
-            rr.draw_word_wipe_line(
+            rr.draw_word_highlight_line(
                 line.raster.as_ref(),
                 words_for_draw.as_slice(),
                 x,
@@ -7883,6 +7878,7 @@ mod tests {
             );
             let width = rr.canvas.width() as usize;
             let height = rr.canvas.height() as usize;
+            let mut pixels = 0usize;
             for py in rect.y..rect.y + rect.h {
                 for px in rect.x..rect.x + rect.w {
                     let cx = x + px as i32;
@@ -7892,25 +7888,34 @@ mod tests {
                     }
                     let index = (cy as usize * width + cx as usize) * 4;
                     if rr.canvas.data()[index..index + 4] != rr.board.data()[index..index + 4] {
-                        return true;
+                        pixels += 1;
                     }
                 }
             }
-            false
+            pixels
         };
 
-        // Al inicio de la línea solo avanza la primera palabra.
-        assert!(changed(0.02, words[0]));
-        assert!(!changed(0.02, words[words.len() - 1]));
-        // A mitad de línea las primeras ya están y la última sigue pendiente.
-        assert!(changed(0.5, words[0]));
-        assert!(!changed(0.5, words[words.len() - 1]));
-        // Al final la última también se pinta.
-        assert!(changed(0.999, words[words.len() - 1]));
+        // La primera palabra se enciende entera desde el primer tramo; la
+        // siguiente espera su turno y tampoco se recorta a medias.
+        let first_full = changed(0.02, words[0]);
+        assert!(first_full > 0);
+        assert_eq!(changed(0.1, words[0]), first_full);
+        let last = words[words.len() - 1];
+        assert_eq!(changed(0.02, last), 0);
+        assert_eq!(changed(0.02, words[1]), 0);
+        let second_start = words[0].w as f32 / words.iter().map(|w| w.w.max(1) as f32).sum::<f32>();
+        let second_full = changed(second_start + 0.02, words[1]);
+        assert!(second_full > 0);
+        assert_eq!(
+            changed(second_start + 0.1, words[1]),
+            second_full,
+            "la segunda palabra aparece completa, sin barrido interno"
+        );
+        assert!(changed(0.999, last) > 0);
     }
 
     #[test]
-    fn el_barrido_por_palabra_tambien_reconoce_lineas_partidas() {
+    fn el_resaltado_por_palabra_tambien_reconoce_lineas_partidas() {
         let text = "Cuando por la mañana se oye un lamento muy largo de verdad";
         let raw = format!("[00:01.00] {text}\n");
         let doc = lrc::parse(&raw);
@@ -7986,8 +7991,20 @@ mod tests {
                 entry.id
             );
             assert!(
-                wipe != word,
-                "{}: el barrido por palabra debe diferir del continuo",
+                word != full,
+                "{}: el resaltado por palabra debe diferir de completo a mitad de línea",
+                entry.id
+            );
+            // El corte del barrido puede caer justo en un espacio y coincidir
+            // con la frontera entre palabras en un instante dado; se prueban
+            // varios tramos para confirmar que son efectos distintos.
+            let differs_from_wipe = [2_200, 2_500, 2_800].into_iter().any(|t_ms| {
+                frame(HighlightMode::Word, base.clone(), t_ms)
+                    != frame(HighlightMode::Wipe, base.clone(), t_ms)
+            });
+            assert!(
+                differs_from_wipe,
+                "{}: el resaltado por palabra debe diferir del barrido continuo",
                 entry.id
             );
 
