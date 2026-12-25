@@ -91,7 +91,6 @@ export const el = {
   familyBadge: $<HTMLSpanElement>("family-badge"),
   familyDesc: $<HTMLSpanElement>("family-desc"),
   formatNote: $<HTMLParagraphElement>("format-note"),
-  pFps: $<HTMLSelectElement>("p-fps"),
   pPreviewQuality: $<HTMLSelectElement>("p-preview-quality"),
   previewQualityNote: $<HTMLParagraphElement>("preview-quality-note"),
   pHighlight: $<HTMLSelectElement>("p-highlight"),

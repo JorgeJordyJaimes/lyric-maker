@@ -8,10 +8,7 @@
   "format": {
     "width": 1080,
     "height": 1920,
-    "fps": [
-      30,
-      60
-    ]
+    "fps": [60]
   },
   "backdrop": "editorial",
   "artwork_style": "bleed",

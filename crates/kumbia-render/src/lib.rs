@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn plan_de_un_tema_de_cuatro_minutos() {
         let plan = RenderPlan::from_project(&project()).unwrap();
-        assert_eq!(plan.frame_count, 7_350);
+        assert_eq!(plan.frame_count, 14_700);
         assert_eq!(plan.template_id, "LYRICS_H_DER");
     }
 
@@ -162,8 +162,8 @@ mod tests {
     fn el_tiempo_del_fotograma_avanza() {
         let plan = RenderPlan::from_project(&project()).unwrap();
         assert_eq!(plan.time_of(0), 0);
-        assert_eq!(plan.time_of(30), 1_000);
-        assert_eq!(plan.time_of(90), 3_000);
+        assert_eq!(plan.time_of(60), 1_000);
+        assert_eq!(plan.time_of(180), 3_000);
     }
 
     #[test]

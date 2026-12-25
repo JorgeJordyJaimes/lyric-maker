@@ -142,6 +142,8 @@ installFontPreviews();
    se sincroniza el botón y se persiste cada cambio. */
 
 const THEME_KEY = "kumbia.theme";
+/** Los videos se exportan siempre a 60 fps. */
+const EXPORT_FPS = 60;
 type ThemeName = "dark" | "light";
 
 function applyTheme(theme: ThemeName) {
@@ -1231,7 +1233,7 @@ async function doSaveNow(): Promise<boolean> {
   if (!target) return false;
   const params: Params = currentParams();
   const meta = readMeta();
-  const fps = Number(el.pFps.value);
+  const fps = EXPORT_FPS;
   const formatProfiles = captureFormatProfiles(params, fps);
   try {
     const result = await invoke<ApplyResult>("apply_params", {
@@ -1308,7 +1310,7 @@ function fillMeta(meta: Meta) {
 }
 
 /** Vuelca un proyecto completo en los controles de la ventana. */
-function fillParams(params: Params, fps: number) {
+function fillParams(params: Params) {
   el.pFicha.value = params.ficha;
   el.pFormat.value = params.format;
   const defaultId = params.format === "vertical" ? "LYRICS_V" : "LYRICS_H_DER";
@@ -1349,7 +1351,6 @@ function fillParams(params: Params, fps: number) {
   }
   metaOverrides = normalized;
   syncMetaAdjust();
-  el.pFps.value = String(fps);
   const durationS = (project?.duration_ms ?? 0) / 1000;
   el.from.value = (params.clip_from ?? 0).toFixed(1);
   el.to.value = (params.clip_to ?? durationS).toFixed(1);
@@ -2360,7 +2361,7 @@ async function openAudioFile(path: string): Promise<boolean> {
     project = view;
 
     fillMeta(view.meta);
-    fillParams(view.params, view.fps);
+    fillParams(view.params);
 
     el.scrub.max = String(view.duration_ms);
     el.scrub.disabled = false;
@@ -2428,7 +2429,6 @@ el.scrub.addEventListener("input", () => {
 [
   el.pFicha,
   el.pArtworkFit,
-  el.pFps,
   el.pBackdrop,
   el.pBackdropDirection,
   el.pHighlight,
@@ -2779,7 +2779,7 @@ el.pFormat.addEventListener("change", () => {
   const profiles: FormatProfiles = { ...project.format_profiles };
   profiles[previousFormat] = {
     params: outgoing,
-    fps: Number(el.pFps.value),
+    fps: EXPORT_FPS,
   };
   const target = profiles[nextFormat];
   if (!target) {
@@ -2793,8 +2793,8 @@ el.pFormat.addEventListener("change", () => {
 
   project.format_profiles = profiles;
   project.params = { ...target.params };
-  project.fps = target.fps;
-  fillParams(target.params, target.fps);
+  project.fps = EXPORT_FPS;
+  fillParams(target.params);
   if (saving !== null) {
     window.clearTimeout(saving);
     saving = null;
@@ -5144,7 +5144,7 @@ el.reset.addEventListener("click", async () => {
 
   const message =
     "Se reinician el estilo y tamaño de la letra, la tipografía, los colores, " +
-    "el fondo, la ficha, la portada, el encuadre, los fps y la posición del " +
+    "el fondo, la ficha, la portada, el encuadre y la posición del " +
     "logo de esta plantilla. Los datos de la ficha vuelven a los del archivo " +
     "de audio.\n\n" +
     "Se conservan la canción, la letra, el formato y la plantilla elegida.\n\n" +
@@ -5183,7 +5183,7 @@ el.reset.addEventListener("click", async () => {
     project.has_badge = result.has_badge;
 
     fillMeta(result.meta);
-    fillParams(result.params, result.fps);
+    fillParams(result.params);
 
     if (adjustingLogo) {
       adjustingLogo = false;

@@ -32,7 +32,7 @@ COMANDOS:
         --seconds <n>        Duración del clip en segundos (por defecto 10)
         --width <px>         Ancho de salida (por defecto: el formato de la plantilla)
         --height <px>        Alto de salida (por defecto: el formato de la plantilla)
-        --fps <n>            Fotogramas por segundo (por defecto 30)
+        --fps <n>            Fotogramas por segundo (fijo en 60)
         --out <ruta>         Archivo de salida (por defecto out/render.mp4)
         --template <ruta>    Manifiesto de plantilla (por defecto templates/LYRICS_H_DER/manifest.json)
     render-rockola <proyecto.kumbia-rockola.json> [opciones]
@@ -433,7 +433,7 @@ fn cmd_preview(args: &[String]) -> ExitCode {
     let spec = kumbia_core::RenderSpec {
         width,
         height: height.max(1),
-        fps: 30,
+        fps: 60,
         crf: kumbia_core::EXPORT_CRF,
     };
     let meta = info.meta();
@@ -590,13 +590,16 @@ fn cmd_render_rockola(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let project: kumbia_core::RockolaProject = match serde_json::from_str(&raw) {
+    let mut project: kumbia_core::RockolaProject = match serde_json::from_str(&raw) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("error: el proyecto rockola no se pudo leer: {e}");
             return ExitCode::FAILURE;
         }
     };
+    if project.render.fps == 30 {
+        project.render.fps = 60;
+    }
     if let Err(e) = project.validate() {
         eprintln!("error: proyecto inválido: {e}");
         return ExitCode::FAILURE;
@@ -763,7 +766,7 @@ fn cmd_render(args: &[String]) -> ExitCode {
     let mut seconds = 10.0f64;
     let mut width: Option<u32> = None;
     let mut height: Option<u32> = None;
-    let mut fps = 30u32;
+    let mut fps = 60u32;
     let mut out = std::path::PathBuf::from("out/render.mp4");
     let mut template_path = std::path::PathBuf::from("templates/LYRICS_H_DER/manifest.json");
 

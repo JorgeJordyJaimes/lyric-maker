@@ -76,7 +76,7 @@ impl Default for RenderSpec {
         Self {
             width: 1920,
             height: 1080,
-            fps: 30,
+            fps: 60,
             crf: EXPORT_CRF,
         }
     }
@@ -210,8 +210,8 @@ mod tests {
     #[test]
     fn cuenta_de_fotogramas() {
         let spec = RenderSpec::default();
-        assert_eq!(spec.frame_count(1_000), 30);
-        assert_eq!(spec.frame_count(45 * 60 * 1000), 81_000);
+        assert_eq!(spec.frame_count(1_000), 60);
+        assert_eq!(spec.frame_count(45 * 60 * 1000), 162_000);
         assert_eq!(spec.frame_count(0), 0);
     }
 

@@ -751,13 +751,13 @@ fn preview_spec(format: &str, width: u32) -> RenderSpec {
     RenderSpec {
         width: w,
         height: h,
-        fps: 30,
+        fps: 60,
         // El preview no pasa por x264; este CRF solo completa el contrato.
         crf: 20,
     }
 }
 
-fn export_spec(format: &str, fps: u32) -> RenderSpec {
+fn export_spec(format: &str, _fps: u32) -> RenderSpec {
     let (width, height) = if format == "vertical" {
         (1080, 1920)
     } else {
@@ -766,7 +766,7 @@ fn export_spec(format: &str, fps: u32) -> RenderSpec {
     RenderSpec {
         width,
         height,
-        fps,
+        fps: default_fps(),
         crf: kumbia_core::EXPORT_CRF,
     }
 }
@@ -1233,7 +1233,7 @@ fn build_rockola_preview(
     let spec = RenderSpec {
         width,
         height: (width * 9 / 16).max(1),
-        fps: 30,
+        fps: 60,
         crf: kumbia_core::EXPORT_CRF,
     };
     let doc = project.merged_lyrics();
@@ -1307,6 +1307,10 @@ async fn load_rockola_project(
         )?;
         let mut project: RockolaProject = serde_json::from_str(&raw)
             .map_err(|e| format!("el proyecto rockola no se pudo leer: {e}"))?;
+        // Los proyectos anteriores a 0.2.x guardaban 30 fps: se migran a 60.
+        if project.render.fps == 30 {
+            project.render.fps = 60;
+        }
         project.template.id = kumbia_render::rockola_template_id(&project.template.id).to_string();
         project.validate()?;
         let base = std::path::Path::new(&path)
@@ -1357,7 +1361,7 @@ async fn new_rockola_project(
             render: RenderSpec {
                 width: 1920,
                 height: 1080,
-                fps: 30,
+                fps: 60,
                 crf: kumbia_core::EXPORT_CRF,
             },
             segments: vec![kumbia_core::RockolaSegment {
@@ -1404,6 +1408,9 @@ async fn save_rockola_project(
     let rockola_lock = Arc::clone(&state.rockola);
     tauri::async_runtime::spawn_blocking(move || -> Result<RockolaView, String> {
         let mut project = project;
+        if project.render.fps == 30 {
+            project.render.fps = 60;
+        }
         project.template.id = kumbia_render::rockola_template_id(&project.template.id).to_string();
         project.validate()?;
         let mut slot = lock_session(&rockola_lock)?;
@@ -1569,7 +1576,8 @@ async fn export_rockola(
         .map(|s| from_ms + (s * 1000.0) as i64)
         .unwrap_or(project.audio.duration_ms)
         .min(project.audio.duration_ms);
-    let frames_expected = ((to_ms - from_ms).max(0) as u128 * 30 / 1000) as u64;
+    let fps = project.render.fps as u128;
+    let frames_expected = ((to_ms - from_ms).max(0) as u128 * fps / 1000) as u64;
     let cancel = Arc::clone(&state.cancel);
     cancel.store(false, Ordering::Relaxed);
     let out_clone = out.clone();
@@ -2390,9 +2398,9 @@ async fn export_clip(
     // El preview usa el mismo helper, así que ambos resuelven igual.
     apply_ui_params(&mut template, &params);
 
-    // Cota defensiva: el fps puede venir de un sidecar editado a mano y sin
-    // ella el bucle de fotogramas se vuelve de facto infinito.
-    let fps = fps.clamp(1, 240);
+    // El fps de exportación es fijo: 60. Se normaliza también acá por si la
+    // sesión venía de un proyecto viejo con 30 fps.
+    let fps = normalize_fps(fps);
     let from_ms = (from_s * 1000.0) as i64;
     let to_ms = from_ms + (seconds * 1000.0) as i64;
     let look = kumbia_render::manifest_look(&template);
@@ -3160,7 +3168,7 @@ mod tests {
             render: RenderSpec {
                 width: 1920,
                 height: 1080,
-                fps: 30,
+                fps: 60,
                 crf: 20,
             },
             segments: vec![kumbia_core::RockolaSegment {
@@ -3205,7 +3213,7 @@ mod tests {
                 render: RenderSpec {
                     width: 1920,
                     height: 1080,
-                    fps: 30,
+                    fps: 60,
                     crf: 20,
                 },
                 segments: vec![
@@ -3977,7 +3985,7 @@ mod tests {
     }
 
     #[test]
-    fn un_proyecto_nuevo_con_30_fps_se_respeta() {
+    fn un_proyecto_con_30_fps_migra_a_60() {
         let audio = std::env::temp_dir().join(format!("kumbia-fps30-{}.mp3", std::process::id()));
         let audio_str = audio.to_str().unwrap();
         let raw = serde_json::json!({
@@ -4005,7 +4013,7 @@ mod tests {
         };
         let (file, warning) = load_project(audio_str, &info).expect("el sidecar debe abrir");
         assert!(warning.is_none());
-        assert_eq!(file.fps, 30);
+        assert_eq!(file.fps, 60);
 
         let _ = std::fs::remove_file(sidecar);
     }
@@ -4063,7 +4071,7 @@ mod tests {
             peaks: Vec::new(),
             params,
             meta,
-            fps: 30,
+            fps: 60,
             artwork: None,
             badge: None,
             logo: None,
@@ -4153,7 +4161,7 @@ mod tests {
         assert_eq!((p_vert.width, p_vert.height), (450, 800));
 
         let e_land = export_spec("landscape", 30);
-        assert_eq!((e_land.width, e_land.height, e_land.fps), (1920, 1080, 30));
+        assert_eq!((e_land.width, e_land.height, e_land.fps), (1920, 1080, 60));
         let e_vert = export_spec("vertical", 60);
         assert_eq!((e_vert.width, e_vert.height, e_vert.fps), (1080, 1920, 60));
     }
@@ -4354,7 +4362,7 @@ mod tests {
             load_project(audio_str, &audio_info(None)).expect("el sidecar debe abrir");
         assert!(warning.is_none());
         assert_eq!(file.fps, 60);
-        assert_eq!(file.format_profiles["landscape"].fps, 30);
+        assert_eq!(file.format_profiles["landscape"].fps, 60);
         assert_eq!(file.format_profiles["vertical"].fps, 60);
         let _ = std::fs::remove_file(sidecar);
     }
@@ -4453,7 +4461,7 @@ mod tests {
             render: RenderSpec {
                 width: 1920,
                 height: 1080,
-                fps: 30,
+                fps: 60,
                 crf: 20,
             },
             segments: vec![kumbia_core::RockolaSegment {
@@ -4521,7 +4529,7 @@ mod tests {
             render: RenderSpec {
                 width: 1920,
                 height: 1080,
-                fps: 30,
+                fps: 60,
                 crf: 20,
             },
             segments: vec![kumbia_core::RockolaSegment {

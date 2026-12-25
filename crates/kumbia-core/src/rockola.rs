@@ -106,9 +106,9 @@ impl RockolaProject {
         if self.audio.duration_ms <= 0 {
             return Err("el audio maestro no tiene una duración válida".into());
         }
-        if self.render.fps != 30 {
+        if self.render.fps != 60 {
             return Err(format!(
-                "la rockola exige 30 fps y el proyecto pide {}",
+                "la rockola exige 60 fps y el proyecto pide {}",
                 self.render.fps
             ));
         }
@@ -373,8 +373,8 @@ mod tests {
         assert!(p.validate().unwrap_err().contains("fuera de su tramo"));
 
         let mut p = project();
-        p.render.fps = 60;
-        assert!(p.validate().unwrap_err().contains("30 fps"));
+        p.render.fps = 30;
+        assert!(p.validate().unwrap_err().contains("60 fps"));
 
         let mut p = project();
         p.photo_cues[1].start_ms = 299_000;

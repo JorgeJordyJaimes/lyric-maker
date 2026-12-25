@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "checksum": "",
   "family": "lyrics",
-  "format": { "width": 1920, "height": 1080, "fps": [30, 60] },
+  "format": { "width": 1920, "height": 1080, "fps": [60] },
   "backdrop": "gradient",
   "artwork_style": "cinematic",
   "ficha_style": "cinematic",
