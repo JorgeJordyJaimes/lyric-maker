@@ -3329,6 +3329,12 @@ impl Renderer {
     }
 
     /// Aplica el tamaño de grupo a la región de la ficha o del título.
+    ///
+    /// Conserva el ancla de alineación del grupo: un grupo alineado a la
+    /// izquierda crece hacia la derecha sin mover su borde izquierdo, uno a la
+    /// derecha crece hacia la izquierda y uno centrado crece alrededor de su
+    /// centro. El ancho se acota al espacio libre desde esa ancla, así el
+    /// grupo nunca se corre de lado para caber en el cuadro.
     fn scaled_meta_region(&self, region: Pixels) -> Pixels {
         let scale = self.group_scale();
         if (scale - 1.0).abs() < f32::EPSILON {
@@ -3336,30 +3342,41 @@ impl Renderer {
         }
         let frame_w = self.spec.width as f32;
         let frame_h = self.spec.height as f32;
-        let w = (region.w * scale).min(frame_w).max(1.0);
-        let h = (region.h * scale).min(frame_h).max(1.0);
-        // Crece hacia el centro del cuadro: una ficha inferior gana altura hacia
-        // arriba y una superior hacia abajo, sin invadir la barra o la cabecera.
-        let x = if region.x + region.w / 2.0 > frame_w / 2.0 {
-            region.x + region.w - w
-        } else {
-            region.x
+        let margin_x = frame_w * 0.02;
+        let margin_y = frame_h * 0.01;
+        let max_w = (frame_w - margin_x * 2.0).max(1.0);
+        let max_h = (frame_h - margin_y * 2.0).max(1.0);
+        let mut w = (region.w * scale).min(max_w).max(1.0);
+        let h = (region.h * scale).min(max_h).max(1.0);
+        let x = match self.ficha_align {
+            TextAlign::Left => {
+                w = w.min((frame_w - margin_x - region.x).max(1.0));
+                region.x
+            }
+            TextAlign::Right => {
+                let right = region.x + region.w;
+                w = w.min((right - margin_x).max(1.0));
+                right - w
+            }
+            TextAlign::Center => {
+                let center = region.x + region.w / 2.0;
+                let half_room = (center - margin_x)
+                    .min(frame_w - margin_x - center)
+                    .max(0.5);
+                w = w.min(half_room * 2.0);
+                center - w / 2.0
+            }
         }
-        .clamp(0.0, (frame_w - w).max(0.0));
+        .clamp(margin_x, (frame_w - margin_x - w).max(margin_x));
+        // En vertical conserva el borde hacia afuera del cuadro: una ficha
+        // inferior gana altura hacia arriba y una superior hacia abajo, sin
+        // invadir la barra o la cabecera.
         let y = if region.y + region.h / 2.0 > frame_h / 2.0 {
             region.y + region.h - h
         } else {
             region.y
         }
-        .clamp(0.0, (frame_h - h).max(0.0));
-        // Nunca pegado al borde: al crecer hasta el tamaño del cuadro se
-        // deja un margen mínimo a cada lado.
-        let margin_x = frame_w * 0.02;
-        let w = w.min((frame_w - margin_x * 2.0).max(1.0));
-        let x = x.clamp(margin_x, (frame_w - margin_x - w).max(margin_x));
-        let margin_y = frame_h * 0.01;
-        let h = h.min((frame_h - margin_y * 2.0).max(1.0));
-        let y = y.clamp(margin_y, (frame_h - margin_y - h).max(margin_y));
+        .clamp(margin_y, (frame_h - margin_y - h).max(margin_y));
         Pixels { x, y, w, h }
     }
 
@@ -7477,24 +7494,81 @@ mod tests {
         let template = crate::embedded_template("LYRICS_H_DER").expect("Gradiente");
         let skin = Skin::embedded_for("LYRICS_H_DER");
         let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] ♪\n[00:26.00] Dos\n");
-        let r = Renderer::new(
-            skin.fonts(),
-            RenderSpec::default(),
-            &template,
-            &doc,
-            60_000,
-            &skin,
-        )
-        .expect("compositor")
-        .with_editorial(EditorialStyle {
-            meta_group_scale: 2.0,
-            ..EditorialStyle::default()
-        })
-        .with_media(&meta_completa(), None, None);
+        let build = |scale: f32| {
+            Renderer::new(
+                skin.fonts(),
+                RenderSpec::default(),
+                &template,
+                &doc,
+                60_000,
+                &skin,
+            )
+            .expect("compositor")
+            .with_editorial(EditorialStyle {
+                meta_group_scale: scale,
+                ..EditorialStyle::default()
+            })
+            .with_media(&meta_completa(), None, None)
+        };
+        let base_r = build(1.0);
+        let r = build(2.0);
         let (_, region) = r.ficha.as_ref().expect("ficha");
-        let base = r.ficha_region.expect("región");
+        let base = base_r.ficha_region.expect("región base");
         assert!(region.h > base.h);
         assert!(region.w > base.w);
+        assert!(
+            (r.ficha_region.expect("región").x - base.x).abs() < 0.5,
+            "agrandar el grupo no debe moverlo de lado"
+        );
+    }
+
+    #[test]
+    fn el_tamano_del_grupo_no_mueve_de_lado_la_cabecera() {
+        for id in ["DISCOGRAFIA_RETRATO", "LYRICS_H_IZQ", "EDITORIAL_H"] {
+            let template = crate::embedded_template(id).expect("plantilla");
+            let skin = Skin::embedded_for(id);
+            let doc = doc();
+            let build = |scale: f32| {
+                Renderer::new(
+                    skin.fonts(),
+                    RenderSpec::default(),
+                    &template,
+                    &doc,
+                    10_000,
+                    &skin,
+                )
+                .expect("compositor")
+                .with_editorial(EditorialStyle {
+                    meta_group_scale: scale,
+                    ..EditorialStyle::default()
+                })
+                .with_media(&meta_completa(), None, None)
+            };
+            let base = build(1.0);
+            let big = build(2.0);
+            let base_x = base.ficha_region.expect("ficha base").x;
+            let big_region = big.ficha_region.expect("ficha escalada");
+            assert!(
+                (big_region.x - base_x).abs() < 0.5,
+                "{id}: el grupo se corrió de lado: {} -> {}",
+                base_x,
+                big_region.x
+            );
+            if let (Some(base_header), Some(big_header)) =
+                (base.split_header.as_ref(), big.split_header.as_ref())
+            {
+                if let (Some((_, bx, _)), Some((_, tx, _))) =
+                    (base_header.meta.first(), big_header.meta.first())
+                {
+                    assert!((tx - bx).abs() < 0.5, "{id}: la cabecera se movió de lado");
+                }
+                if let (Some((_, bx, _)), Some((_, tx, _))) =
+                    (&base_header.title, &big_header.title)
+                {
+                    assert!((tx - bx).abs() < 0.5, "{id}: el título se movió de lado");
+                }
+            }
+        }
     }
 
     #[test]
