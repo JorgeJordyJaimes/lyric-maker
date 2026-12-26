@@ -523,15 +523,22 @@ mod tests {
         assert!(lyrics.has_artwork);
         assert!(lyrics.has_wordmark);
         assert!(lyrics.has_logo);
-        assert!(!editorial.has_wordmark);
+        assert!(editorial.has_artwork);
+        assert!(editorial.has_logo);
         assert!(editorial.has_cover);
-        assert!(!editorial.has_logo);
         let editorial_v = catalog
             .iter()
             .find(|t| t.id == "EDITORIAL_V")
             .expect("EDITORIAL_V debe existir");
         assert!(!editorial_v.has_cover);
         assert!(editorial_v.has_logo);
+        for item in catalog.iter().filter(|item| !item.rockola) {
+            assert!(
+                item.has_logo,
+                "{}: toda plantilla de canción debe ofrecer la opción de logo",
+                item.id
+            );
+        }
 
         // La vertical reserva bloques separados para letra, pista y progreso.
         let vertical: Template =

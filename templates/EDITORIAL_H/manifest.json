@@ -54,6 +54,12 @@
       "y": 0.88,
       "w": 0.55,
       "h": 0.035
+    },
+    "logo": {
+      "x": 0.035,
+      "y": 0.84,
+      "w": 0.09,
+      "h": 0.06
     }
   },
   "params": {
@@ -254,6 +260,40 @@
       },
       "default": true,
       "label": "Mostrar artista"
+    },
+    "editorial_show_logo": {
+      "kind": {
+        "type": "bool"
+      },
+      "default": true,
+      "label": "Mostrar logotipo"
+    },
+    "editorial_logo_scale": {
+      "kind": {
+        "type": "number",
+        "min": 0.5,
+        "max": 1.2
+      },
+      "default": 1,
+      "label": "Tamaño del logo"
+    },
+    "editorial_logo_x": {
+      "kind": {
+        "type": "number",
+        "min": 0,
+        "max": 1
+      },
+      "default": 0.08,
+      "label": "Posición horizontal del logo"
+    },
+    "editorial_logo_y": {
+      "kind": {
+        "type": "number",
+        "min": 0,
+        "max": 1
+      },
+      "default": 0.87,
+      "label": "Posición vertical del logo"
     },
     "editorial_show_cover": {
       "kind": {
