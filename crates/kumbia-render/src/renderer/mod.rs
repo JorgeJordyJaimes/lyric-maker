@@ -4143,34 +4143,49 @@ impl Renderer {
             let [r, g, b] = parse_hex_color(hex).unwrap_or([244, 239, 226]);
             [r, g, b, alpha]
         };
+        // Si la letra tiene color manual, el ecualizador lo acompaña para no
+        // romper la armonía del video. Sin color manual se conserva el acento
+        // propio de cada familia.
+        let manual = self.lyric_layout.color.as_deref().and_then(normalize_hex);
         match style {
-            InstrumentalStyle::Chicha => instrumental::EqualizerColors {
-                track: color(self.look.palette.a, 45),
-                fill: color(self.look.palette.c, 255),
-                glow: color(self.look.palette.b, 70),
-                ink: color(self.look.palette.a, 255),
-            },
-            InstrumentalStyle::Cinematic => instrumental::EqualizerColors {
-                track: color(self.look.palette.a, 30),
-                fill: color(self.look.palette.c, 255),
-                glow: color(self.look.palette.b, 55),
-                ink: color(self.look.palette.a, 255),
-            },
+            InstrumentalStyle::Chicha => {
+                let fill = manual.as_deref().unwrap_or(self.look.palette.c);
+                let glow = manual.as_deref().unwrap_or(self.look.palette.b);
+                instrumental::EqualizerColors {
+                    track: color(self.look.palette.a, 45),
+                    fill: color(fill, 255),
+                    glow: color(glow, 70),
+                    ink: color(self.look.palette.a, 255),
+                }
+            }
+            InstrumentalStyle::Cinematic => {
+                let fill = manual.as_deref().unwrap_or(self.look.palette.c);
+                let glow = manual.as_deref().unwrap_or(self.look.palette.b);
+                instrumental::EqualizerColors {
+                    track: color(self.look.palette.a, 30),
+                    fill: color(fill, 255),
+                    glow: color(glow, 55),
+                    ink: color(self.look.palette.a, 255),
+                }
+            }
             InstrumentalStyle::Editorial => {
                 let ink = self.editorial.ink_on_background();
+                let fill = manual.as_deref().unwrap_or(&self.editorial.accent);
                 instrumental::EqualizerColors {
                     track: color(&ink, 38),
-                    fill: color(&self.editorial.accent, 255),
-                    glow: color(&self.editorial.accent, 40),
+                    fill: color(fill, 255),
+                    glow: color(fill, 40),
                     ink: color(&ink, 255),
                 }
             }
             InstrumentalStyle::Glossy => {
                 let ink = self.editorial.glossy_ink();
+                let accent = self.editorial.glossy_accent();
+                let fill = manual.as_deref().unwrap_or(&accent);
                 instrumental::EqualizerColors {
                     track: [255, 255, 255, 24],
-                    fill: color(&self.editorial.glossy_accent(), 255),
-                    glow: color(&self.editorial.glossy_accent(), 45),
+                    fill: color(fill, 255),
+                    glow: color(fill, 45),
                     ink: color(&ink, 255),
                 }
             }
@@ -7600,6 +7615,40 @@ mod tests {
         let live = parse_hex_color(renderer.look.palette.a).expect("paleta");
         assert_eq!(&colors.ink[..3], &live);
         assert_eq!(colors.ink[3], 255);
+    }
+
+    #[test]
+    fn el_ecualizador_usa_el_color_manual_de_la_letra() {
+        for id in ["LYRICS_H_DER", "EDITORIAL_H", "DISCOGRAFIA_H"] {
+            let template = crate::embedded_template(id).expect(id);
+            let skin = Skin::embedded_for(id);
+            let doc = lrc::parse("[00:10.00] Uno\n[00:14.00] \n[00:26.00] Dos\n");
+            let r = Renderer::new(
+                skin.fonts(),
+                RenderSpec::default(),
+                &template,
+                &doc,
+                60_000,
+                &skin,
+            )
+            .expect("compositor")
+            .with_lyric_layout(LyricLayout {
+                color: Some("#22E5A5".into()),
+                ..LyricLayout::default()
+            });
+            let colors = r.instrumental_colors(r.instrumental_style);
+            assert_eq!(
+                &colors.fill[..3],
+                &[0x22, 0xE5, 0xA5],
+                "{id}: el relleno del ecualizador debe usar el color de la letra"
+            );
+            assert_eq!(
+                &colors.glow[..3],
+                &[0x22, 0xE5, 0xA5],
+                "{id}: el resplandor del ecualizador debe usar el color de la letra"
+            );
+            assert_eq!(colors.fill[3], 255);
+        }
     }
 
     #[test]
