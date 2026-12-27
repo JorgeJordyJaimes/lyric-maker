@@ -384,6 +384,20 @@ fn sync_file(path: &Path) -> Result<(), TagsError> {
     file.sync_all().map_err(|e| TagsError::Write(e.to_string()))
 }
 
+/// En ID3v2.3, una portada sin descripción hace que lofty escriba un único
+/// byte nulo como terminador de UTF-16. Eso deja el APIC ilegible al releerlo
+/// y Windows Explorer pierde la miniatura. Un texto breve evita el fallo sin
+/// tocar los bytes de la imagen.
+fn ensure_picture_description(tag: &mut Tag) {
+    let pictures = tag.pictures().to_vec();
+    for (index, mut picture) in pictures.into_iter().enumerate() {
+        if picture.description().map_or(true, str::is_empty) {
+            picture.set_description(Some("Cover".into()));
+            tag.set_picture(index, picture);
+        }
+    }
+}
+
 /// Edita los tags sobre una copia temporal del audio, la verifica releyéndola
 /// y la promueve con rename. El respaldo se prepara dentro de `backup_dir` y
 /// se reemplaza solo después de la promoción: cualquier fallo previo deja
@@ -407,9 +421,16 @@ fn replace_tags_atomically(
             .or_else(|| tagged.first_tag().cloned())
             .unwrap_or_else(|| Tag::new(tagged.primary_tag_type()));
         let tag = transform(tag)?;
+        let mut tag = tag;
+        ensure_picture_description(&mut tag);
         tagged.insert_tag(tag);
+        // Windows Explorer muestra la portada incrustada (miniatura del MP3)
+        // con ID3v2.3; lofty escribe ID3v2.4 por defecto y el Explorador dejaba
+        // de ver la imagen como vista previa aunque el APIC siguiera ahí.
+        let mut options = WriteOptions::new();
+        options.use_id3v23(true);
         tagged
-            .save_to_path(&tmp, WriteOptions::default())
+            .save_to_path(&tmp, options)
             .map_err(|e| TagsError::Write(e.to_string()))?;
 
         let check = Probe::open(&tmp)
@@ -871,6 +892,40 @@ mod tests {
         let _ = std::fs::remove_file(&temp);
         let _ = std::fs::remove_file(&corrupto);
         let _ = std::fs::remove_dir_all(backups);
+    }
+
+    #[test]
+    fn conserva_id3v23_tras_escribir_la_letra() {
+        let Some(source) = fixture_mp3() else {
+            return;
+        };
+        let source = &source;
+        let temp =
+            std::env::temp_dir().join(format!("kumbia-tags-explorer-{}.mp3", std::process::id()));
+        let backup = test_backup_dir("explorer");
+        std::fs::copy(source, &temp).unwrap();
+        let before = std::fs::read(&temp).unwrap();
+        assert_eq!(&before[..4], b"ID3\x03", "el fixture debe ser ID3v2.3");
+        let cover_before = FileStore.read(&temp).expect("leer fixture").artwork;
+        assert!(cover_before.is_some(), "el fixture debe traer portada");
+
+        let lrc = "[00:01.00] Hola\n";
+        FileStore
+            .write_editor_tags(&temp, lrc, None, &backup)
+            .expect("debe escribir la letra");
+
+        let raw = std::fs::read(&temp).unwrap();
+        assert_eq!(
+            &raw[..4],
+            b"ID3\x03",
+            "debe conservar ID3v2.3 para que el Explorador muestre la portada"
+        );
+        let info = FileStore.read(&temp).expect("releer");
+        assert_eq!(info.lrc.as_deref(), Some(lrc));
+        assert_eq!(info.artwork, cover_before, "la portada debe seguir intacta");
+
+        let _ = std::fs::remove_file(&temp);
+        let _ = std::fs::remove_dir_all(backup);
     }
 
     #[test]
